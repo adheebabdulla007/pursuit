@@ -59,6 +59,9 @@ public static class DependencyInjection
         services.AddSingleton<IRabbitMqConnectionProvider, RabbitMqConnectionProvider>();
 
         services.AddScoped<IMessagePublisher, RabbitMqPublisher>();
+        services.AddScoped<OutboxStore>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddHostedService<OutboxPublisher>();
         services.AddHostedService<ApplicationSubmittedConsumer>();
         services.AddScoped<IBlobStorageService, AzureBlobStorageService>();
 

@@ -27,7 +27,11 @@ public sealed class RabbitMqPublisher : IMessagePublisher
         try
         {
             var connection = await _connectionProvider.GetConnectionAsync(cancellationToken);
-            await using var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+            await using var channel = await connection.CreateChannelAsync(
+                new CreateChannelOptions(
+                    publisherConfirmationsEnabled: true,
+                    publisherConfirmationTrackingEnabled: true),
+                cancellationToken);
 
             await channel.ExchangeDeclareAsync(
                 exchange: ExchangeName,
@@ -60,7 +64,7 @@ public sealed class RabbitMqPublisher : IMessagePublisher
             await channel.BasicPublishAsync(
                 exchange: ExchangeName,
                 routingKey: RoutingKey,
-                mandatory: false,
+                mandatory: true,
                 basicProperties: properties,
                 body: body,
                 cancellationToken: cancellationToken);

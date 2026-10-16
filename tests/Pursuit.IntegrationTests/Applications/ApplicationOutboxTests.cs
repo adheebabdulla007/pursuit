@@ -65,7 +65,7 @@ public sealed class ApplicationOutboxTests
         (await db.Applications.IgnoreQueryFilters().CountAsync(a => a.JobId == job.Id && a.ApplicantId == seeker.Id))
             .Should().Be(1);
         (await db.Database.SqlQueryRaw<int>(
-            "SELECT COUNT(*) AS [Value] FROM dbo.OutboxMessages WHERE DeliveredAtUtc IS NULL AND Payload LIKE {0}",
+            "SELECT COUNT(*) AS [Value] FROM dbo.OutboxMessages WHERE Payload LIKE {0}",
             $"%{result.Id}%").SingleAsync()).Should().Be(1);
 
         var duplicate = () => service.ApplyAsync(new CreateApplicationDto
@@ -76,7 +76,7 @@ public sealed class ApplicationOutboxTests
         await duplicate.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("You have already applied to this job.");
         (await db.Database.SqlQueryRaw<int>(
-            "SELECT COUNT(*) AS [Value] FROM dbo.OutboxMessages WHERE DeliveredAtUtc IS NULL AND Payload LIKE {0}",
+            "SELECT COUNT(*) AS [Value] FROM dbo.OutboxMessages WHERE Payload LIKE {0}",
             $"%{result.Id}%").SingleAsync()).Should().Be(1);
     }
 
