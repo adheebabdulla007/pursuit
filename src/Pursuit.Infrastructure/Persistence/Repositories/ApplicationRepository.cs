@@ -1,5 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Pursuit.Application.Interfaces;
+using Pursuit.Application.Messages;
+using System.Text.Json;
 using Pursuit.Domain.Enums;
 using Pursuit.Infrastructure.Persistence;
 
@@ -9,6 +11,23 @@ public class ApplicationRepository : Repository<Domain.Entities.Application>, IA
 {
     public ApplicationRepository(AppDbContext context) : base(context)
     {
+    }
+
+    public async Task AddWithSubmissionEventAsync(
+        Domain.Entities.Application application,
+        ApplicationSubmittedMessage message,
+        CancellationToken cancellationToken = default)
+    {
+        await _dbSet.AddAsync(application, cancellationToken);
+        await _context.OutboxMessages.AddAsync(new OutboxMessage
+        {
+            Id = message.EventId,
+            EventType = nameof(ApplicationSubmittedMessage),
+            Payload = JsonSerializer.Serialize(message),
+            CreatedAtUtc = DateTime.UtcNow,
+            NextAttemptAtUtc = DateTime.UtcNow
+        }, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<Domain.Entities.Application>> GetByJobAsync(

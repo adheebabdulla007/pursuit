@@ -2,6 +2,7 @@
 
 public sealed class ApplicationSubmittedMessage
 {
+    public Guid EventId { get; init; }
     public Guid ApplicationId { get; init; }
     public string ApplicantName { get; init; } = string.Empty;
     public string ApplicantEmail { get; init; } = string.Empty;

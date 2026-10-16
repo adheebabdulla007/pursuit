@@ -14,7 +14,6 @@ public class ApplicationService : IApplicationService
     private readonly ICurrentUserService _currentUserService;
     private readonly IUserRepository _userRepository;
     private readonly ITenantRepository _tenantRepository;
-    private readonly IMessagePublisher _messagePublisher;
     private readonly ILogger<ApplicationService> _logger;
 
     public ApplicationService(
@@ -23,7 +22,6 @@ public class ApplicationService : IApplicationService
         ICurrentUserService currentUserService,
         IUserRepository userRepository,
         ITenantRepository tenantRepository,
-        IMessagePublisher messagePublisher,
         ILogger<ApplicationService> logger)
     {
         _applicationRepository = applicationRepository;
@@ -31,7 +29,6 @@ public class ApplicationService : IApplicationService
         _currentUserService = currentUserService;
         _userRepository = userRepository;
         _tenantRepository = tenantRepository;
-        _messagePublisher = messagePublisher;
         _logger = logger;
     }
 
@@ -59,9 +56,8 @@ public class ApplicationService : IApplicationService
             Status = Domain.Enums.ApplicationStatus.Applied
         };
 
-        await _applicationRepository.AddAsync(application, cancellationToken);
-
-        await PublishApplicationSubmittedAsync(application.Id, applicantId, job, cancellationToken);
+        var message = await BuildApplicationSubmittedAsync(application.Id, applicantId, job, cancellationToken);
+        await _applicationRepository.AddWithSubmissionEventAsync(application, message, cancellationToken);
 
         return MapToDto(application, job, null);
     }
@@ -83,7 +79,7 @@ public class ApplicationService : IApplicationService
         return job;
     }
 
-    private async Task PublishApplicationSubmittedAsync(
+    private async Task<ApplicationSubmittedMessage> BuildApplicationSubmittedAsync(
         Guid applicationId,
         Guid applicantId,
         Job job,
@@ -104,6 +100,7 @@ public class ApplicationService : IApplicationService
 
         var message = new ApplicationSubmittedMessage
         {
+            EventId = Guid.NewGuid(),
             ApplicationId = applicationId,
             ApplicantName = applicant is not null ? $"{applicant.FirstName} {applicant.LastName}" : string.Empty,
             ApplicantEmail = applicant?.Email ?? string.Empty,
@@ -112,7 +109,7 @@ public class ApplicationService : IApplicationService
             EmployerEmail = employer?.Email ?? string.Empty
         };
 
-        await _messagePublisher.PublishAsync(message, cancellationToken);
+        return message;
     }
 
     public async Task<PagedResult<ApplicationDto>> GetMyApplicationsAsync(

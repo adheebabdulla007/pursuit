@@ -1,10 +1,16 @@
 ﻿using Pursuit.Domain.Entities;
 using Pursuit.Domain.Enums;
+using Pursuit.Application.Messages;
 
 namespace Pursuit.Application.Interfaces;
 
 public interface IApplicationRepository : IRepository<Domain.Entities.Application>
 {
+    Task AddWithSubmissionEventAsync(
+        Domain.Entities.Application application,
+        ApplicationSubmittedMessage message,
+        CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<Domain.Entities.Application>> GetByJobAsync(
         Guid jobId,
         int page,
