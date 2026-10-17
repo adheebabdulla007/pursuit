@@ -1,6 +1,6 @@
 ﻿using System.Text;
-using System.Text.Json;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pursuit.Application.Messages;
 using RabbitMQ.Client;
@@ -15,12 +15,17 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
     private const string RoutingKey = "application.submitted";
 
     private readonly IRabbitMqConnectionProvider _connectionProvider;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<ApplicationSubmittedConsumer> _logger;
     private IChannel? _channel;
 
-    public ApplicationSubmittedConsumer(IRabbitMqConnectionProvider connectionProvider, ILogger<ApplicationSubmittedConsumer> logger)
+    public ApplicationSubmittedConsumer(
+        IRabbitMqConnectionProvider connectionProvider,
+        IServiceScopeFactory scopeFactory,
+        ILogger<ApplicationSubmittedConsumer> logger)
     {
         _connectionProvider = connectionProvider;
+        _scopeFactory = scopeFactory;
         _logger = logger;
     }
 
@@ -58,30 +63,43 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
         {
             try
             {
-                var body = Encoding.UTF8.GetString(args.Body.Span);
-                var message = JsonSerializer.Deserialize<ApplicationSubmittedMessage>(body);
-
-                if (message is null)
+                if (!ApplicationSubmittedMessageParser.TryParse(args.Body.Span, out var message))
                 {
-                    _logger.LogWarning("Received null or ungeneralizable message. Acknowledging to discard.");
+                    _logger.LogWarning("Received malformed application notification. Acknowledging to discard.");
                     await _channel.BasicAckAsync(args.DeliveryTag, multiple: false);
                     return;
                 }
 
-                _logger.LogInformation(
-                    "EMAIL TO EMPLOYER [{EmployerEmail}]: New application received for '{JobTitle}' from {ApplicantName}.",
-                    message.EmployerEmail, message.JobTitle, message.ApplicantName);
+                using var scope = _scopeFactory.CreateScope();
+                var processor = scope.ServiceProvider.GetRequiredService<ApplicationEmailDeliveryProcessor>();
+                var retryDelays = new[] { 5, 10, 20, 30 };
+                Exception? lastError = null;
+                for (var attempt = 0; attempt <= retryDelays.Length; attempt++)
+                {
+                    try
+                    {
+                        await processor.ProcessAsync(message!, stoppingToken);
+                        lastError = null;
+                        break;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                    {
+                        lastError = ex;
+                        if (attempt < retryDelays.Length)
+                            await Task.Delay(TimeSpan.FromSeconds(retryDelays[attempt]), stoppingToken);
+                    }
+                }
 
-                _logger.LogInformation(
-                    "EMAIL TO APPLICANT [{ApplicantEmail}]: Your application for '{JobTitle}' at {CompanyName} has been received.",
-                    message.ApplicantEmail, message.JobTitle, message.CompanyName);
+                if (lastError is not null)
+                    _logger.LogError("Application notification exhausted SMTP retries. Error type: {ErrorType}.",
+                        lastError.GetType().Name);
 
                 await _channel.BasicAckAsync(args.DeliveryTag, multiple: false);
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to process ApplicationSubmittedMessage. Re-queuing.");
-                await _channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: true);
+                _logger.LogError(ex, "Failed to process ApplicationSubmittedMessage; discarding malformed message.");
+                await _channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: false);
             }
         };
 

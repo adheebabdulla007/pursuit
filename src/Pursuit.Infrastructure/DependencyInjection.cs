@@ -62,7 +62,10 @@ public static class DependencyInjection
         services.AddScoped<OutboxStore>();
         services.AddSingleton(TimeProvider.System);
         services.AddHostedService<OutboxPublisher>();
-        services.AddHostedService<ApplicationSubmittedConsumer>();
+        services.AddScoped<IEmailSender, SmtpEmailSender>();
+        services.AddScoped<ApplicationEmailDeliveryProcessor>();
+        if (bool.TryParse(configuration["SmtpSettings:Enabled"], out var smtpEnabled) && smtpEnabled)
+            services.AddHostedService<ApplicationSubmittedConsumer>();
         services.AddScoped<IBlobStorageService, AzureBlobStorageService>();
 
         return services;
