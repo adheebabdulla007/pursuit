@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
 using Pursuit.Application.Security;
 using Microsoft.AspNetCore.Antiforgery;
+using Pursuit.API.Middleware;
 
 namespace Pursuit.API.Controllers;
 
@@ -21,15 +22,21 @@ public sealed class AuthController : ControllerBase
     private readonly IAuthService _authService;
     private readonly IConfiguration _configuration;
     private readonly IAntiforgery _antiforgery;
+    private readonly IHostEnvironment _environment;
+    private readonly IAuthAttemptLimiter _attemptLimiter;
 
     public AuthController(
         IAuthService authService,
         IConfiguration configuration,
-        IAntiforgery antiforgery)
+        IAntiforgery antiforgery,
+        IHostEnvironment environment,
+        IAuthAttemptLimiter attemptLimiter)
     {
         _authService = authService;
         _configuration = configuration;
         _antiforgery = antiforgery;
+        _environment = environment;
+        _attemptLimiter = attemptLimiter;
     }
 
     [HttpGet("csrf")]
@@ -55,7 +62,37 @@ public sealed class AuthController : ControllerBase
         [FromBody] LoginDto dto,
         CancellationToken cancellationToken)
     {
-        var result = await _authService.LoginAsync(dto, cancellationToken);
+        var source = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        var decision = await _attemptLimiter.CheckLoginAsync(dto.Email, source, cancellationToken);
+        if (decision == AuthAttemptDecision.Throttled)
+        {
+            Response.Headers.RetryAfter = "300";
+            return StatusCode(StatusCodes.Status429TooManyRequests,
+                new ErrorResponse { StatusCode = 429, Message = "Too many login attempts. Try again later." });
+        }
+        if (decision == AuthAttemptDecision.Unavailable)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ErrorResponse { StatusCode = 503, Message = "Authentication temporarily unavailable." });
+
+        AuthResponseDto result;
+        try
+        {
+            result = await _authService.LoginAsync(dto, cancellationToken);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Invalid credentials consume the reserved attempt until its window expires.
+            throw;
+        }
+        catch
+        {
+            await _attemptLimiter.ReleaseSuccessfulLoginAsync(dto.Email, source, CancellationToken.None);
+            throw;
+        }
+        if (await _attemptLimiter.ReleaseSuccessfulLoginAsync(dto.Email, source, cancellationToken)
+            == AuthAttemptDecision.Unavailable)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                new ErrorResponse { StatusCode = 503, Message = "Authentication temporarily unavailable." });
         SetTokenCookie(result.Token);
         SetRefreshTokenCookie(result.RefreshToken);
         return Ok(new { result.Email, result.Role });
@@ -133,7 +170,7 @@ public sealed class AuthController : ControllerBase
         return new CookieOptions
         {
             HttpOnly = true,
-            Secure = Request.IsHttps,
+            Secure = _environment.IsProduction() || Request.IsHttps,
             SameSite = SameSiteMode.Strict,
             Path = path,
             Expires = expires

@@ -73,7 +73,7 @@ export default function EmployerJobsPage() {
         </div>
 
         {mutation.error && <Alert className="mt-5" variant="danger">{mutation.error.message}</Alert>}
-        {query.isLoading && <div className="mt-5 space-y-3" aria-label="Loading jobs"><Skeleton className="h-36" /><Skeleton className="h-36" /></div>}
+        {query.isLoading && <div className="mt-5 space-y-3" role="status" aria-label="Loading jobs"><Skeleton className="h-36" /><Skeleton className="h-36" /></div>}
         {query.error && (
           <Alert className="mt-5" variant="danger" title="Jobs could not be loaded">
             <p>{query.error.message}</p>

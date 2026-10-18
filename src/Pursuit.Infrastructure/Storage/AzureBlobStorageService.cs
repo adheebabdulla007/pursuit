@@ -58,4 +58,13 @@ public class AzureBlobStorageService : IBlobStorageService
 
         return await Task.FromResult(sasUri.ToString());
     }
+
+    public async Task DeleteAsync(string blobUrl, CancellationToken cancellationToken = default)
+    {
+        var blobName = new Uri(blobUrl).Segments.Last();
+        await new BlobServiceClient(_connectionString, _clientOptions)
+            .GetBlobContainerClient(_containerName)
+            .GetBlobClient(blobName)
+            .DeleteIfExistsAsync(cancellationToken: cancellationToken);
+    }
 }

@@ -10,6 +10,7 @@ using Pursuit.Infrastructure.Persistence.Repositories;
 using Pursuit.Infrastructure.Services;
 using Pursuit.Infrastructure.Storage;
 using RabbitMQ.Client;
+using System.Net.Security;
 using StackExchange.Redis;
 
 namespace Pursuit.Infrastructure;
@@ -48,13 +49,29 @@ public static class DependencyInjection
             ConnectionMultiplexer.Connect(redisOptions));
 
         services.AddSingleton<ICacheService, RedisCacheService>();
+        services.AddSingleton<IAuthAttemptLimiter, RedisAuthAttemptLimiter>();
 
-        services.AddSingleton<IConnectionFactory>(_ => new ConnectionFactory
+        services.AddSingleton<IConnectionFactory>(_ =>
         {
-            HostName = configuration["RabbitMqSettings:Host"]!,
-            Port = int.Parse(configuration["RabbitMqSettings:Port"]!),
-            UserName = configuration["RabbitMqSettings:Username"]!,
-            Password = configuration["RabbitMqSettings:Password"]!
+            var factory = new ConnectionFactory
+            {
+                HostName = configuration["RabbitMqSettings:Host"]!,
+                Port = int.Parse(configuration["RabbitMqSettings:Port"]!),
+                UserName = configuration["RabbitMqSettings:Username"]!,
+                Password = configuration["RabbitMqSettings:Password"]!
+            };
+
+            if (bool.TryParse(configuration["RabbitMqSettings:UseTls"], out var useTls) && useTls)
+            {
+                factory.Ssl = new SslOption
+                {
+                    Enabled = true,
+                    ServerName = configuration["RabbitMqSettings:ServerName"]!,
+                    AcceptablePolicyErrors = SslPolicyErrors.None
+                };
+            }
+
+            return factory;
         });
         services.AddSingleton<IRabbitMqConnectionProvider, RabbitMqConnectionProvider>();
 

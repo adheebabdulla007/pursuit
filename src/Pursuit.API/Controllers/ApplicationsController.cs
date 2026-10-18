@@ -4,6 +4,8 @@ using Pursuit.API.Middleware;
 using Pursuit.Application.Common;
 using Pursuit.Application.DTOs;
 using Pursuit.Application.Interfaces;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 
 namespace Pursuit.API.Controllers;
 
@@ -60,7 +62,22 @@ public sealed class ApplicationsController : ControllerBase
             ResumeUrl = resumeUrl
         };
 
-        var result = await _applicationService.ApplyAsync(dto, cancellationToken);
+        ApplicationDto result;
+        try
+        {
+            result = await _applicationService.ApplyAsync(dto, cancellationToken);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException)
+        {
+            await _blobStorageService.DeleteAsync(resumeUrl, CancellationToken.None);
+            throw;
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException sql
+            && sql.Number is 2601 or 2627)
+        {
+            await _blobStorageService.DeleteAsync(resumeUrl, CancellationToken.None);
+            throw new InvalidOperationException("You have already applied to this job.", ex);
+        }
         return CreatedAtAction(nameof(GetMyApplications), null, result);
     }
 

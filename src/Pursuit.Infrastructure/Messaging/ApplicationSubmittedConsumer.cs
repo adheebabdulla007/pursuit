@@ -82,7 +82,7 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
                         lastError = null;
                         break;
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+                    catch (EmailDeliveryException ex)
                     {
                         lastError = ex;
                         if (attempt < retryDelays.Length)
@@ -98,8 +98,16 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to process ApplicationSubmittedMessage; discarding malformed message.");
-                await _channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: false);
+                _logger.LogError(ex, "Application notification infrastructure failed; re-queuing after backoff.");
+                try
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
+                    await _channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: true);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    // Closing the channel on shutdown returns the unacknowledged delivery.
+                }
             }
         };
 

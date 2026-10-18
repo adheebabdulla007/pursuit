@@ -39,6 +39,53 @@ public sealed class ComposeMigrationBoundaryTests
             api.GetProperty("depends_on").GetProperty("migrate").GetProperty("condition").GetString());
     }
 
+    [Fact]
+    public async Task LocalCompose_DisablesSmtpWithoutEmbeddingCredentials()
+    {
+        using var config = await ResolveComposeConfigAsync("docker-compose.yml");
+        var environment = config.RootElement.GetProperty("services").GetProperty("api")
+            .GetProperty("environment");
+
+        Assert.Equal("false", environment.GetProperty("SmtpSettings__Enabled").GetString());
+        Assert.False(environment.TryGetProperty("SmtpSettings__Password", out _));
+        Assert.False(environment.TryGetProperty("SmtpSettings__Username", out _));
+        Assert.False(environment.TryGetProperty("SmtpSettings__FromAddress", out _));
+    }
+
+    [Theory]
+    [InlineData("docker-compose.yml")]
+    [InlineData("docker-compose.e2e.yml")]
+    public async Task DevelopmentCompose_PublishesServicesOnlyOnLoopback(string composeFile)
+    {
+        using var config = await ResolveComposeConfigAsync(composeFile);
+        var services = config.RootElement.GetProperty("services");
+
+        foreach (var service in services.EnumerateObject())
+        {
+            if (!service.Value.TryGetProperty("ports", out var ports))
+                continue;
+
+            foreach (var port in ports.EnumerateArray())
+            {
+                Assert.True(port.TryGetProperty("host_ip", out var hostIp),
+                    $"{service.Name} publishes a port without an explicit loopback binding.");
+                Assert.Equal("127.0.0.1", hostIp.GetString());
+            }
+        }
+    }
+
+    [Fact]
+    public async Task ExistingSqlDatabase_MustBeOnlineBeforeMigrationStarts()
+    {
+        using var config = await ResolveComposeConfigAsync("docker-compose.yml");
+        var sql = config.RootElement.GetProperty("services").GetProperty("sqlserver");
+        var healthcheck = sql.GetProperty("healthcheck").GetProperty("test").GetRawText();
+
+        Assert.Contains("PursuitDb", healthcheck);
+        Assert.Contains("state_desc", healthcheck);
+        Assert.Contains("-b", healthcheck);
+    }
+
     private static async Task<JsonDocument> ResolveComposeConfigAsync(string composeFile)
     {
         var repositoryRoot = FindRepositoryRoot();

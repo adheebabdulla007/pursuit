@@ -56,7 +56,12 @@ Copy the job title for the job-seeker search.
 
 ### 4. Apply with a resume
 
-Upload a PDF or DOCX file smaller than 5 MB and select **Apply**. The API stores the file in Azurite, inserts the application in SQL Server, and publishes an event to RabbitMQ.
+Upload a PDF or DOCX file smaller than 5 MB and select **Apply**. The API stores the file in Azurite and commits the application plus a pending event in SQL Server. A background publisher delivers the event to RabbitMQ and retries safely if the broker is temporarily unavailable.
+
+Local Compose intentionally disables SMTP because no provider account or verified
+sender is configured. Email events are not consumed or falsely reported as sent.
+For a real inbox demonstration, configure the documented `SmtpSettings` through
+environment secrets and restart the API; never add credentials to this repository.
 
 The RabbitMQ management page is available at [http://localhost:15672](http://localhost:15672). The local broker uses the standard development `guest` account.
 

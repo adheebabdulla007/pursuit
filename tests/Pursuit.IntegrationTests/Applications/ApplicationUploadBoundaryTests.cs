@@ -2,11 +2,14 @@ using System.Net;
 using System.Net.Http.Headers;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pursuit.Application.Interfaces;
+using Pursuit.Application.DTOs;
+using Pursuit.API.Controllers;
 using Pursuit.Domain.Entities;
 using Pursuit.Domain.Enums;
 using Pursuit.Infrastructure.Persistence;
@@ -77,9 +80,50 @@ public class ApplicationUploadBoundaryTests
         storage.UploadCount.Should().Be(0);
     }
 
+    [Fact]
+    public async Task DuplicateDetectedAfterUpload_DeletesUnreferencedResume()
+    {
+        var storage = new CountingBlobStorageService();
+        var controller = new ApplicationsController(new LateDuplicateApplicationService(), storage);
+        var bytes = "%PDF-1.4"u8.ToArray();
+        using var stream = new MemoryStream(bytes);
+        var resume = new FormFile(stream, 0, bytes.Length, "resume", "resume.pdf")
+        {
+            Headers = new HeaderDictionary(), ContentType = "application/pdf"
+        };
+
+        var action = () => controller.Apply(Guid.NewGuid(), resume, CancellationToken.None);
+
+        await action.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("You have already applied to this job.");
+        storage.UploadCount.Should().Be(1);
+        storage.DeleteCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task JobRemovedAfterUpload_DeletesUnreferencedResume()
+    {
+        var storage = new CountingBlobStorageService();
+        var controller = new ApplicationsController(
+            new LateDuplicateApplicationService(new KeyNotFoundException("Job no longer exists.")), storage);
+        var bytes = "%PDF-1.4"u8.ToArray();
+        using var stream = new MemoryStream(bytes);
+        var resume = new FormFile(stream, 0, bytes.Length, "resume", "resume.pdf")
+        {
+            Headers = new HeaderDictionary(), ContentType = "application/pdf"
+        };
+
+        var action = () => controller.Apply(Guid.NewGuid(), resume, CancellationToken.None);
+
+        await action.Should().ThrowAsync<KeyNotFoundException>();
+        storage.UploadCount.Should().Be(1);
+        storage.DeleteCount.Should().Be(1);
+    }
+
     private sealed class CountingBlobStorageService : IBlobStorageService
     {
         public int UploadCount { get; private set; }
+        public int DeleteCount { get; private set; }
 
         public Task<string> UploadAsync(Stream fileStream, string fileName, string contentType, CancellationToken cancellationToken = default)
         {
@@ -89,5 +133,28 @@ public class ApplicationUploadBoundaryTests
 
         public Task<string> GetDownloadUrlAsync(string blobUrl, TimeSpan expiry, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
+
+        public Task DeleteAsync(string blobUrl, CancellationToken cancellationToken = default)
+        {
+            DeleteCount++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class LateDuplicateApplicationService(Exception? failure = null) : IApplicationService
+    {
+        public Task EnsureCanApplyAsync(Guid jobId, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<ApplicationDto> ApplyAsync(CreateApplicationDto dto, CancellationToken cancellationToken = default) =>
+            throw failure ?? new InvalidOperationException("You have already applied to this job.");
+        public Task<PagedResult<ApplicationDto>> GetMyApplicationsAsync(int page, int pageSize,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<PagedResult<ApplicationDto>> GetByJobAsync(Guid jobId, int page, int pageSize,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ApplicationDto> UpdateStatusAsync(Guid applicationId, UpdateApplicationStatusDto dto,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ApplicationDto> GetByIdAsync(Guid applicationId,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<string> GetResumeStorageUrlAsync(Guid applicationId,
+            CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

@@ -293,6 +293,12 @@ namespace Pursuit.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<DateTime?>("LeaseExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("LeaseOwner")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("RecipientKind")
                         .IsRequired()
                         .HasMaxLength(20)

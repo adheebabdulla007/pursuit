@@ -12,13 +12,25 @@ settings through the deployment platform's secret store or environment variables
 - `JwtSettings__Secret` (at least 32 bytes)
 - `RedisSettings__ConnectionString`
 - `RabbitMqSettings__Host`, `Port`, `Username`, and `Password`
+- `RabbitMqSettings__UseTls=true` and `RabbitMqSettings__ServerName` matching
+  the broker certificate's DNS name (normally port 5671)
 - `AzureBlobSettings__ConnectionString`
+- `SmtpSettings__Enabled=true`, `Host`, `Port`, `Username`, `Password`, and
+  `FromAddress`
+- `SmtpSettings__Security=StartTls` (normally port 587) or `SslOnConnect`
+  (normally port 465); opportunistic or plaintext SMTP is rejected
 - `DataProtection__KeyRingPath` for a shared, persistent production key ring
+- `ReverseProxy__KnownProxies__0` (and further numbered entries) with the
+  concrete IP addresses of the trusted ingress proxies. Forwarded client IP
+  headers from all other sources are ignored; configure this before relying on
+  login source rate limits.
 - `Cors__AllowedOrigins__0`, `Cors__AllowedOrigins__1`, and so on when the client
   is hosted on a different origin
 
 Production rejects unencrypted SQL Server connections, SQL Server certificate
-bypass, the RabbitMQ guest account, and Azurite's development storage connection. Configuration validation checks shape
+bypass, plaintext RabbitMQ, the RabbitMQ guest account, disabled/plaintext SMTP,
+and Azurite's development storage connection. Broker and SMTP TLS must validate
+the server certificate and hostname; do not allow certificate policy errors. Configuration validation checks shape
 and policy only; dependency connectivity belongs in deployment readiness checks.
 
 ## Database migrations
@@ -58,6 +70,30 @@ Do not run an automatic down-migration during rollback. If a migration fails, ke
 the new API revision stopped and inspect the database. Restore the provider snapshot
 or ship a reviewed forward fix when schema changes have already committed. Deploy the
 previous API image only when its code is compatible with the current schema.
+
+## Application notification delivery
+
+Application submission and its notification event commit in one SQL Server
+transaction. A background publisher retries RabbitMQ delivery with a lease and
+publisher confirmation, so a temporary broker outage does not lose or reject a
+committed application. The consumer records applicant and employer delivery state
+in SQL Server and suppresses ordinary RabbitMQ redelivery duplicates.
+
+SMTP credentials and the verified sender must come from the deployment secret
+store. Do not put them in Compose, appsettings, logs, or source control. Local
+Compose deliberately sets `SmtpSettings__Enabled=false`; application events remain
+durable but no email consumer runs. A production deployment must enable SMTP and
+pass a real inbox-delivery check before email can be called operational.
+
+SMTP and SQL Server cannot participate in one transaction. A process crash after
+the SMTP server accepts a message but before the SQL delivery record commits can
+produce a duplicate after recovery. This narrow residual window is not represented
+as exactly-once delivery.
+
+Blob storage and SQL Server are likewise not one transaction. Known failures before
+application persistence remove the newly uploaded resume. If a database failure
+leaves the commit outcome uncertain, do not delete the blob blindly; compare blob
+URLs with `Applications.ResumeUrl` before removing any unreferenced upload.
 
 ## First administrator
 

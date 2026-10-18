@@ -88,8 +88,9 @@ public sealed class ApplicationEmailDeliveryTests(CustomWebApplicationFactory fa
 
         var act = () => ProcessAsync(message, sender);
 
-        await act.Should().ThrowAsync<IOException>();
-        sender.Attempts.Should().Be(1);
+        var exception = await act.Should().ThrowAsync<EmailDeliveryException>();
+        exception.Which.ErrorType.Should().Be(nameof(IOException));
+        sender.Attempts.Should().Be(2);
         using var scope = factory.Services.CreateScope();
         var record = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
             .NotificationDeliveries.AsNoTracking()
@@ -98,7 +99,48 @@ public sealed class ApplicationEmailDeliveryTests(CustomWebApplicationFactory fa
         record.LastError.Should().Be(nameof(IOException));
     }
 
-    private async Task ProcessAsync(ApplicationSubmittedMessage message, RecordingSender sender)
+    [Fact]
+    public async Task EmployerSmtpFailure_DoesNotBlockApplicantNotice()
+    {
+        _ = factory.Server;
+        var message = NewMessage();
+        var sender = new RecordingSender
+        {
+            Failure = new IOException("Employer mailbox unavailable"),
+            FailureRecipient = message.EmployerEmail
+        };
+
+        var action = () => ProcessAsync(message, sender);
+
+        await action.Should().ThrowAsync<EmailDeliveryException>();
+        sender.Messages.Should().ContainSingle(sent => sent.Recipient == message.ApplicantEmail);
+        using var scope = factory.Services.CreateScope();
+        var records = await scope.ServiceProvider.GetRequiredService<AppDbContext>()
+            .NotificationDeliveries.AsNoTracking()
+            .Where(delivery => delivery.EventId == message.EventId).ToListAsync();
+        records.Should().ContainSingle(record => record.RecipientKind == "Employer" && record.Status == "Failed");
+        records.Should().ContainSingle(record => record.RecipientKind == "Applicant" && record.Status == "Sent");
+    }
+
+    [Fact]
+    public async Task ConcurrentRedelivery_DoesNotSendSameRecipientTwice()
+    {
+        _ = factory.Server;
+        var sender = new BlockingSender();
+        var message = NewMessage();
+        var first = ProcessAsync(message, sender);
+        await sender.FirstSendStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var duplicate = () => ProcessAsync(message, sender);
+        await duplicate.Should().ThrowAsync<DeliveryLeaseUnavailableException>();
+
+        sender.ReleaseFirstSend.SetResult();
+        await first;
+        await ProcessAsync(message, sender);
+        sender.Attempts.Should().Be(2);
+    }
+
+    private async Task ProcessAsync(ApplicationSubmittedMessage message, IEmailSender sender)
     {
         using var scope = factory.Services.CreateScope();
         var processor = new ApplicationEmailDeliveryProcessor(
@@ -121,14 +163,34 @@ public sealed class ApplicationEmailDeliveryTests(CustomWebApplicationFactory fa
     {
         public List<(string Recipient, string Subject, string Body)> Messages { get; } = [];
         public Exception? Failure { get; init; }
+        public string? FailureRecipient { get; init; }
         public int Attempts { get; private set; }
 
         public Task SendAsync(string recipient, string subject, string body, CancellationToken cancellationToken)
         {
             Attempts++;
-            if (Failure is not null) throw Failure;
+            if (Failure is not null && (FailureRecipient is null || FailureRecipient == recipient))
+                throw Failure;
             Messages.Add((recipient, subject, body));
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class BlockingSender : IEmailSender
+    {
+        public TaskCompletionSource FirstSendStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseFirstSend { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Attempts { get; private set; }
+
+        public async Task SendAsync(string recipient, string subject, string body,
+            CancellationToken cancellationToken)
+        {
+            Attempts++;
+            if (Attempts == 1)
+            {
+                FirstSendStarted.SetResult();
+                await ReleaseFirstSend.Task.WaitAsync(cancellationToken);
+            }
         }
     }
 }

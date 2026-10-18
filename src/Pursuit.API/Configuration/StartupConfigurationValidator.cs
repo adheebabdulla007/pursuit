@@ -1,4 +1,5 @@
 using System.Net.Mail;
+using System.Net;
 using System.Text;
 using Microsoft.Data.SqlClient;
 
@@ -21,8 +22,33 @@ public static class StartupConfigurationValidator
         ValidateInteger(configuration, "RabbitMqSettings:Port", 1, 65535, failures);
         var rabbitUsername = Require(configuration, "RabbitMqSettings:Username", failures);
         var rabbitPassword = Require(configuration, "RabbitMqSettings:Password", failures);
+        var rabbitTlsSetting = configuration["RabbitMqSettings:UseTls"];
+        var rabbitTlsEnabled = bool.TryParse(rabbitTlsSetting, out var parsedRabbitTls) && parsedRabbitTls;
+        if (!string.IsNullOrWhiteSpace(rabbitTlsSetting) && !bool.TryParse(rabbitTlsSetting, out _))
+            failures.Add("RabbitMqSettings:UseTls must be either true or false.");
+        if (rabbitTlsEnabled)
+            Require(configuration, "RabbitMqSettings:ServerName", failures);
         var blobConnection = Require(configuration, "AzureBlobSettings:ConnectionString", failures);
         Require(configuration, "AzureBlobSettings:ContainerName", failures);
+
+        var smtpEnabledSetting = configuration["SmtpSettings:Enabled"];
+        var smtpEnabled = bool.TryParse(smtpEnabledSetting, out var parsedSmtpEnabled) && parsedSmtpEnabled;
+        if (!string.IsNullOrWhiteSpace(smtpEnabledSetting) && !bool.TryParse(smtpEnabledSetting, out _))
+            failures.Add("SmtpSettings:Enabled must be either true or false.");
+        if (smtpEnabled)
+        {
+            Require(configuration, "SmtpSettings:Host", failures);
+            ValidateInteger(configuration, "SmtpSettings:Port", 1, 65535, failures);
+            var smtpSecurity = Require(configuration, "SmtpSettings:Security", failures);
+            Require(configuration, "SmtpSettings:Username", failures);
+            Require(configuration, "SmtpSettings:Password", failures);
+            var fromAddress = Require(configuration, "SmtpSettings:FromAddress", failures);
+            if (smtpSecurity is not ("StartTls" or "SslOnConnect"))
+                failures.Add("SmtpSettings:Security must be StartTls or SslOnConnect.");
+            if (fromAddress is not null && (!MailAddress.TryCreate(fromAddress, out var parsedFrom)
+                                             || !string.Equals(parsedFrom.Address, fromAddress, StringComparison.OrdinalIgnoreCase)))
+                failures.Add("SmtpSettings:FromAddress must be a valid email address.");
+        }
 
         if (jwtSecret is not null && Encoding.UTF8.GetByteCount(jwtSecret) < 32)
             failures.Add("JwtSettings:Secret must contain at least 32 bytes.");
@@ -35,6 +61,18 @@ public static class StartupConfigurationValidator
 
         if (isProduction)
         {
+            var trustedProxies = configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [];
+            if (trustedProxies.Length == 0)
+                failures.Add("Production requires at least one ReverseProxy:KnownProxies address for reliable login rate limiting.");
+            foreach (var proxy in trustedProxies)
+                if (!IPAddress.TryParse(proxy, out var address) || address.Equals(IPAddress.Any)
+                    || address.Equals(IPAddress.IPv6Any))
+                    failures.Add("ReverseProxy:KnownProxies must contain concrete IP addresses.");
+            if (!smtpEnabled)
+                failures.Add("Production SMTP delivery must be enabled.");
+            if (!rabbitTlsEnabled)
+                failures.Add("Production RabbitMQ must use TLS.");
+
             if (string.Equals(rabbitUsername, "guest", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(rabbitPassword, "guest", StringComparison.Ordinal))
                 failures.Add("Production RabbitMQ credentials must not use the guest account.");

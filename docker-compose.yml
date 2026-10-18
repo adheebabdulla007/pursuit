@@ -12,11 +12,11 @@ services:
       SA_PASSWORD: "${SA_PASSWORD}"
       ACCEPT_EULA: "Y"
     ports:
-      - "1434:1433"
+      - "127.0.0.1:1434:1433"
     volumes:
       - sqlserver_data:/var/opt/mssql
     healthcheck:
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P $$SA_PASSWORD -C -Q 'SELECT 1' || exit 1"]
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P $$SA_PASSWORD -C -b -Q \"IF EXISTS (SELECT 1 FROM sys.databases WHERE name = 'PursuitDb' AND state_desc <> 'ONLINE') THROW 50000, 'PursuitDb not ready', 1; SELECT 1\" || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -25,13 +25,13 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
 
   rabbitmq:
     image: rabbitmq:3-management-alpine
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     environment:
       RABBITMQ_DEFAULT_USER: "guest"
       RABBITMQ_DEFAULT_PASS: "guest"
@@ -44,7 +44,7 @@ services:
   azurite:
     image: mcr.microsoft.com/azure-storage/azurite
     ports:
-      - "10000:10000"
+      - "127.0.0.1:10000:10000"
     command: azurite-blob --blobHost 0.0.0.0
 
   migrate:
@@ -59,7 +59,7 @@ services:
   api:
     <<: *api-image
     ports:
-      - "5000:8080"
+      - "127.0.0.1:5000:8080"
     environment:
       ASPNETCORE_ENVIRONMENT: "Development"
       ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=PursuitDb;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True;"
@@ -72,6 +72,7 @@ services:
       RabbitMqSettings__Port: "5672"
       RabbitMqSettings__Username: "guest"
       RabbitMqSettings__Password: "guest"
+      SmtpSettings__Enabled: "false"
       AzureBlobSettings__ConnectionString: "UseDevelopmentStorage=true;DevelopmentStorageProxyUri=http://azurite"
       AzureBlobSettings__ContainerName: "resumes"
     depends_on:
@@ -90,7 +91,7 @@ services:
       args:
         VITE_API_BASE_URL: "http://localhost:5000"
     ports:
-      - "5173:80"
+      - "127.0.0.1:5173:80"
     depends_on:
       api:
         condition: service_started

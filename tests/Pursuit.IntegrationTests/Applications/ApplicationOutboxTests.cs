@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pursuit.Application.DTOs;
 using Pursuit.Application.Interfaces;
+using Pursuit.Application.Messages;
 using Pursuit.Application.Services;
 using Pursuit.Domain.Entities;
 using Pursuit.Domain.Enums;
@@ -109,37 +110,34 @@ public sealed class ApplicationOutboxTests
         db.Jobs.Add(job);
         await db.SaveChangesAsync();
 
-        await db.Database.ExecuteSqlRawAsync("""
-            CREATE TRIGGER dbo.TR_OutboxRejectForTest ON dbo.OutboxMessages AFTER INSERT AS
-            BEGIN
-                THROW 50000, 'Injected outbox insert failure', 1;
-            END
-            """);
-
-        try
+        var duplicateEventId = Guid.NewGuid();
+        db.OutboxMessages.Add(new OutboxMessage
         {
-            var service = new ApplicationService(
-                services.GetRequiredService<IApplicationRepository>(),
-                services.GetRequiredService<IJobRepository>(),
-                new TestCurrentUser(seeker.Id),
-                services.GetRequiredService<IUserRepository>(),
-                services.GetRequiredService<ITenantRepository>(),
-                services.GetRequiredService<ILogger<ApplicationService>>());
+            Id = duplicateEventId,
+            EventType = nameof(ApplicationSubmittedMessage),
+            Payload = "{}",
+            CreatedAtUtc = DateTime.UtcNow,
+            NextAttemptAtUtc = DateTime.UtcNow.AddHours(1)
+        });
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
 
-            var action = () => service.ApplyAsync(new CreateApplicationDto
+        var application = new Pursuit.Domain.Entities.Application
+        {
+            Id = Guid.NewGuid(), JobId = job.Id, TenantId = tenant.Id,
+            ApplicantId = seeker.Id, ResumeUrl = "https://example.test/resume.pdf"
+        };
+        var action = () => services.GetRequiredService<IApplicationRepository>()
+            .AddWithSubmissionEventAsync(application, new ApplicationSubmittedMessage
             {
-                JobId = job.Id,
-                ResumeUrl = "https://example.test/resume.pdf"
+                EventId = duplicateEventId, ApplicationId = application.Id
             });
 
-            await action.Should().ThrowAsync<DbUpdateException>();
-            (await db.Applications.IgnoreQueryFilters().CountAsync(a => a.JobId == job.Id && a.ApplicantId == seeker.Id))
-                .Should().Be(0);
-        }
-        finally
-        {
-            await db.Database.ExecuteSqlRawAsync("DROP TRIGGER dbo.TR_OutboxRejectForTest");
-        }
+        await action.Should().ThrowAsync<DbUpdateException>();
+        using var verifyScope = _factory.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await verifyDb.Applications.IgnoreQueryFilters().CountAsync(a => a.Id == application.Id))
+            .Should().Be(0);
     }
 
     private sealed class TestCurrentUser(Guid userId) : ICurrentUserService

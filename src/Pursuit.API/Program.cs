@@ -12,6 +12,8 @@ using Pursuit.Application.Security;
 using Pursuit.Domain.Enums;
 using System.Security.Claims;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 using Pursuit.API.Configuration;
 
 Log.Logger = new LoggerConfiguration()
@@ -56,6 +58,15 @@ try
     });
 
     var dataProtection = builder.Services.AddDataProtection().SetApplicationName("Pursuit");
+    var trustedProxies = builder.Configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [];
+    if (trustedProxies.Length > 0)
+        builder.Services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = 1;
+            foreach (var proxy in trustedProxies)
+                options.KnownProxies.Add(IPAddress.Parse(proxy));
+        });
     if (builder.Environment.IsProduction())
     {
         var keyRingPath = builder.Configuration["DataProtection:KeyRingPath"];
@@ -154,6 +165,8 @@ try
         app.MapOpenApi();
     }
 
+    if (trustedProxies.Length > 0)
+        app.UseForwardedHeaders();
     app.UseSerilogRequestLogging();
     app.UseMiddleware<ExceptionMiddleware>();
     app.UseCors("AllowReactDev");

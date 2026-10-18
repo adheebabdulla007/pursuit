@@ -66,6 +66,69 @@ public sealed class StartupConfigurationValidatorTests
     }
 
     [Fact]
+    public void Validate_rejects_plaintext_production_rabbitmq_connection()
+    {
+        var values = ValidValues();
+        values["RabbitMqSettings:UseTls"] = "false";
+
+        var act = () => StartupConfigurationValidator.Validate(BuildConfiguration(values), isProduction: true);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Production RabbitMQ must use TLS*");
+    }
+
+    [Fact]
+    public void Validate_requires_enabled_tls_smtp_in_production()
+    {
+        var values = ValidValues();
+        values["SmtpSettings:Enabled"] = "false";
+
+        var act = () => StartupConfigurationValidator.Validate(BuildConfiguration(values), isProduction: true);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Production SMTP delivery must be enabled*");
+    }
+
+    [Theory]
+    [InlineData("None")]
+    [InlineData("Auto")]
+    [InlineData("")]
+    public void Validate_rejects_smtp_without_required_tls(string security)
+    {
+        var values = ValidValues();
+        values["SmtpSettings:Security"] = security;
+
+        var act = () => StartupConfigurationValidator.Validate(BuildConfiguration(values), isProduction: true);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*SmtpSettings:Security must be StartTls or SslOnConnect*");
+    }
+
+    [Fact]
+    public void Validate_requires_rabbitmq_certificate_name_in_production()
+    {
+        var values = ValidValues();
+        values.Remove("RabbitMqSettings:ServerName");
+
+        var act = () => StartupConfigurationValidator.Validate(BuildConfiguration(values), isProduction: true);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*RabbitMqSettings:ServerName is required*");
+    }
+
+    [Fact]
+    public void Validate_requires_trusted_proxy_for_production_login_limits()
+    {
+        var values = ValidValues();
+        values.Remove("ReverseProxy:KnownProxies:0");
+
+        var act = () => StartupConfigurationValidator.Validate(BuildConfiguration(values), isProduction: true);
+
+        act.Should().Throw<InvalidOperationException>()
+            .WithMessage("*Production requires at least one ReverseProxy:KnownProxies*");
+    }
+
+    [Fact]
     public void Validate_requires_strong_credentials_only_when_administrator_bootstrap_is_enabled()
     {
         var values = ValidValues();
@@ -111,9 +174,19 @@ public sealed class StartupConfigurationValidatorTests
         ["RabbitMqSettings:Port"] = "5671",
         ["RabbitMqSettings:Username"] = "pursuit",
         ["RabbitMqSettings:Password"] = "strong-rabbit-password",
+        ["RabbitMqSettings:UseTls"] = "true",
+        ["RabbitMqSettings:ServerName"] = "rabbitmq.example.com",
         ["AzureBlobSettings:ConnectionString"] =
             "DefaultEndpointsProtocol=https;AccountName=pursuit;AccountKey=ZmFrZS10ZXN0LWtleQ==;EndpointSuffix=core.windows.net",
         ["AzureBlobSettings:ContainerName"] = "resumes",
+        ["SmtpSettings:Enabled"] = "true",
+        ["SmtpSettings:Host"] = "smtp.example.com",
+        ["SmtpSettings:Port"] = "587",
+        ["SmtpSettings:Security"] = "StartTls",
+        ["SmtpSettings:Username"] = "pursuit-smtp",
+        ["SmtpSettings:Password"] = "strong-smtp-password",
+        ["SmtpSettings:FromAddress"] = "notifications@example.com",
+        ["ReverseProxy:KnownProxies:0"] = "10.0.0.1",
         ["AdminBootstrapSettings:Enabled"] = "false"
     };
 }

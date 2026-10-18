@@ -10,6 +10,9 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
     public async Task SendAsync(string recipient, string subject, string body,
         CancellationToken cancellationToken)
     {
+        using var attemptTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        attemptTimeout.CancelAfter(TimeSpan.FromSeconds(90));
+        var attemptToken = attemptTimeout.Token;
         var security = configuration["SmtpSettings:Security"] switch
         {
             "StartTls" => SecureSocketOptions.StartTls,
@@ -23,18 +26,25 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
         message.Subject = subject;
         message.Body = new TextPart("plain") { Text = body };
 
-        using var client = new SmtpClient();
+        using var client = new SmtpClient { Timeout = 30000 };
         await client.ConnectAsync(
             Require("Host"),
             int.Parse(Require("Port")),
             security,
-            cancellationToken);
+            attemptToken);
         await client.AuthenticateAsync(
             Require("Username"),
             Require("Password"),
-            cancellationToken);
-        await client.SendAsync(message, cancellationToken);
-        await client.DisconnectAsync(true, cancellationToken);
+            attemptToken);
+        await client.SendAsync(message, attemptToken);
+        try
+        {
+            await client.DisconnectAsync(true, attemptToken);
+        }
+        catch
+        {
+            // DATA was already accepted. A failed QUIT must not cause a resend.
+        }
     }
 
     private string Require(string name) =>
