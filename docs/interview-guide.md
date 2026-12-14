@@ -36,7 +36,7 @@ Explain why SameSite cookies alone are not the whole CSRF boundary, how allowed 
 
 Open `.github/workflows/ci.yml` and one integration test. Describe the real SQL Server, Redis, and RabbitMQ containers used by the backend suite and the Playwright browser journey.
 
-Finish with the most important known gap: database writes and RabbitMQ publication need a transactional outbox. State the failure case and the planned fix clearly.
+Show the transactional outbox: explain the failure it removes (saved application, lost event) and what it does not give you (exactly-once delivery).
 
 ## Questions I should be ready to answer
 
@@ -50,7 +50,7 @@ Job search results are read often and can be recomputed from SQL. That makes the
 
 ### Why RabbitMQ?
 
-Application notifications do not need to block the main request forever. A broker lets a worker process that work separately. The current direct-publish path exposes a consistency problem, which is why the next implementation is a SQL outbox.
+Application notifications do not need to block the main request forever. A broker lets a worker process that work separately. The event is written to a SQL outbox in the same transaction as the application, and a background publisher delivers it.
 
 ### Why keep one deployable API?
 
@@ -70,7 +70,7 @@ Both requests try to lock the same user row inside a transaction. One rotates th
 
 ### What would you change before a public production release?
 
-I would add the transactional outbox, move migrations to a deployment job, add dependency readiness checks, bound resource-heavy inputs, add rate limits, and test the container under representative load.
+I would add dependency readiness checks, bound the remaining resource-heavy inputs, rate-limit registration, refresh, and upload, verify resume file content, rehearse backup and restore, and test under representative load.
 
 ### Which design would you reconsider with more traffic?
 

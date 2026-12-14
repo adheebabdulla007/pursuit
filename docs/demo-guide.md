@@ -67,14 +67,14 @@ The RabbitMQ management page is available at [http://localhost:15672](http://loc
 
 ### 5. Inspect the administrator view
 
-Log out and sign in with the local development account:
+Log out and sign in with the local administrator from `.env`:
 
 ```text
 Email: admin@pursuit.local
 Password: PursuitDevAdmin1!
 ```
 
-Open **Admin** to view counts, page through users, and activate or deactivate an account. These credentials live only in `appsettings.Development.json`; production administrator creation is disabled by default.
+Open **Admin** to view counts, page through users, and activate or deactivate an account. The API creates this account at startup when `ADMIN_BOOTSTRAP_ENABLED=true` and no administrator exists. If your `.env` predates these settings, copy the three `ADMIN_` lines from `.env.example` and run `docker compose up -d` again. When running the API from source, the same account comes from `appsettings.Development.json`. Production administrator creation is disabled by default.
 
 ## Automated browser journey
 

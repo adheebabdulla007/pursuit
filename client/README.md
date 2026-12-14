@@ -4,7 +4,7 @@ The Pursuit client is a React and TypeScript application for job seekers, employ
 
 ## Recommended setup
 
-The client depends on the Pursuit API and its supporting services. For the complete application, start the Docker Compose stack from the repository root as described in the [main README](../README.md#try-it-locally).
+The client depends on the Pursuit API and its supporting services. For the complete application, start the Docker Compose stack from the repository root as described in the [main README](../README.md#run).
 
 ## Run the client during development
 

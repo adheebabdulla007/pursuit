@@ -2,7 +2,7 @@
 
 ## System boundary
 
-Pursuit is a modular monolith. One ASP.NET Core process owns the HTTP API and the RabbitMQ consumer. SQL Server is the source of truth. Redis holds disposable search results, Blob Storage holds resumes, and RabbitMQ carries application-submitted events.
+Pursuit is a modular monolith. One ASP.NET Core process owns the HTTP API, the outbox publisher, and, when SMTP is enabled, the email consumer. SQL Server is the source of truth. Redis holds disposable search results, Blob Storage holds resumes, and RabbitMQ carries application-submitted events.
 
 ```mermaid
 flowchart TB
@@ -23,8 +23,10 @@ flowchart TB
     App --> SQL
     App --> Redis
     App --> Blob
-    App --> Rabbit
+    SQL --> Publisher[Outbox publisher]
+    Publisher --> Rabbit
     Rabbit --> Consumer
+    Consumer --> SMTP[SMTP provider]
     Migration --> SQL
 ```
 
@@ -99,18 +101,21 @@ sequenceDiagram
     participant A as API
     participant S as Blob Storage
     participant D as SQL Server
+    participant P as Outbox publisher
     participant R as RabbitMQ
 
     B->>A: POST resume + job ID
     A->>S: Store resume
-    A->>D: Insert application
-    A->>R: Publish ApplicationSubmitted
+    A->>D: Insert application + outbox event (one transaction)
     A-->>B: Application response
+    P->>D: Claim pending event
+    P->>R: Publish with confirmation
+    P->>D: Mark delivered
 ```
 
 SQL Server has a unique index on `(JobId, ApplicantId)`, so concurrent requests cannot create duplicate applications.
 
-There is one known consistency gap. The SQL insert commits before RabbitMQ publication. A broker failure can leave a saved application without a notification and return an error to the browser. The next backend milestone is a transactional outbox: write the application and event in one SQL transaction, then publish the stored event from a retrying worker.
+The application and its event are committed together, so a broker outage does not fail the request or lose the event. The publisher retries with backoff. Delivery is at least once; per-recipient records suppress ordinary duplicate emails.
 
 ## Startup and deployment
 
@@ -124,8 +129,8 @@ CI builds a Linux EF Core migration bundle and verifies it against empty and cur
 | --- | --- |
 | SQL Server | Migration job blocks rollout; an API request fails if connectivity is lost after deployment |
 | Redis | Cache operations log the error and fall back to SQL |
-| RabbitMQ at startup | Consumer retries with increasing delays |
-| RabbitMQ during publish | Application record may already be committed; transactional outbox is planned |
+| RabbitMQ unavailable | Applications still save; events wait in the outbox and are retried |
+| SMTP unavailable | Bounded retries, then the delivery is recorded as failed |
 | Blob Storage | Resume upload or download fails |
 | Data Protection key ring | Production startup fails when the configured directory is missing |
 
