@@ -73,6 +73,9 @@ services:
       RabbitMqSettings__Username: "guest"
       RabbitMqSettings__Password: "guest"
       SmtpSettings__Enabled: "false"
+      AdminBootstrapSettings__Enabled: "${ADMIN_BOOTSTRAP_ENABLED:-false}"
+      AdminBootstrapSettings__Email: "${ADMIN_EMAIL:-}"
+      AdminBootstrapSettings__Password: "${ADMIN_PASSWORD:-}"
       AzureBlobSettings__ConnectionString: "UseDevelopmentStorage=true;DevelopmentStorageProxyUri=http://azurite"
       AzureBlobSettings__ContainerName: "resumes"
     depends_on:
