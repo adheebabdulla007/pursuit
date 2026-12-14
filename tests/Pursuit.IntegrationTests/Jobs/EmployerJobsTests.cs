@@ -122,6 +122,57 @@ public class EmployerJobsTests
         firstPage.Items.Concat(secondPage.Items).Should().OnlyContain(job => job.Title.StartsWith(marker));
     }
 
+    [Theory]
+    [InlineData(true, HttpStatusCode.BadRequest)]
+    [InlineData(false, HttpStatusCode.NoContent)]
+    public async Task Delete_IsRejectedOnlyWhenJobHasApplications(
+        bool hasApplication,
+        HttpStatusCode expected)
+    {
+        var marker = $"delete-{Guid.NewGuid():N}";
+        var jobId = Guid.NewGuid();
+        string employerToken;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var tokenService = scope.ServiceProvider.GetRequiredService<ITokenService>();
+            var tenant = NewTenant(marker);
+            var employer = NewUser(UserRole.Employer, tenant.Id, marker);
+
+            db.Tenants.Add(tenant);
+            db.Users.Add(employer);
+            db.Jobs.Add(NewJob(jobId, tenant.Id, marker, isActive: true));
+
+            if (hasApplication)
+            {
+                var seeker = NewUser(UserRole.JobSeeker, null, marker);
+                db.Users.Add(seeker);
+                db.Applications.Add(new Pursuit.Domain.Entities.Application
+                {
+                    Id = Guid.NewGuid(),
+                    JobId = jobId,
+                    TenantId = tenant.Id,
+                    ApplicantId = seeker.Id,
+                    ResumeUrl = "resume.pdf",
+                    Status = ApplicationStatus.Applied
+                });
+            }
+
+            await db.SaveChangesAsync();
+            employerToken = tokenService.GenerateToken(employer);
+        }
+
+        using var client = AuthenticatedClient(employerToken);
+        var response = await client.DeleteAsync($"/api/jobs/{jobId}");
+
+        response.StatusCode.Should().Be(expected);
+
+        using var verification = _factory.Services.CreateScope();
+        var verificationDb = verification.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await verificationDb.Jobs.FindAsync(jobId) is not null).Should().Be(hasApplication);
+    }
+
     private async Task<string> SeedUserAsync(UserRole role)
     {
         var marker = $"mine-user-{Guid.NewGuid():N}";

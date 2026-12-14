@@ -1,4 +1,5 @@
-﻿using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Pursuit.Application.Interfaces;
 using Pursuit.Domain.Entities;
 using Pursuit.Domain.Enums;
@@ -17,6 +18,21 @@ public class JobRepository : Repository<Job>, IJobRepository
         return await _dbSet
             .Include(j => j.Tenant)
             .FirstOrDefaultAsync(j => j.Id == id, cancellationToken);
+    }
+
+    // The Restrict FK from Applications is the guard. Checking for applications first
+    // would leave a window in which one is submitted between the check and the delete.
+    public override async Task DeleteAsync(Job job, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await base.DeleteAsync(job, cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 })
+        {
+            throw new InvalidOperationException(
+                "This job has applications and cannot be deleted. Deactivate it instead.", ex);
+        }
     }
 
     public async Task<IReadOnlyList<Job>> SearchAsync(
