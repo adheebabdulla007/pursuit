@@ -85,4 +85,14 @@ describe('JobEditorPage', () => {
     await user.click(screen.getByRole('button', { name: 'Publish job' }))
     await waitFor(() => expect(screen.getByRole('button', { name: 'Publishing…' })).toBeDisabled())
   })
+
+  it('saves an existing job whose minimum salary is zero', async () => {
+    api.fetchJobById.mockResolvedValue({ ...job, salaryMin: 0 })
+    api.updateJob.mockResolvedValue({ ...job, salaryMin: 0 })
+    renderEditor('/employer/jobs/job-1/edit')
+    expect(await screen.findByLabelText('Minimum salary')).toHaveValue(0)
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    expect(await screen.findByText('Job changes saved.')).toBeInTheDocument()
+    expect(api.updateJob).toHaveBeenCalledWith('job-1', expect.objectContaining({ salaryMin: 0 }))
+  })
 })
