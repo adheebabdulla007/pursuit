@@ -13,8 +13,10 @@ The lock covers all refresh tokens for the user. This preserves the existing str
 replay policy: a reused token revokes every refresh token for that user. Revocation
 commits before the service throws the authentication error. Concurrent use of one
 token yields one successful rotation and rejected duplicates; the duplicates also
-invalidate the winner's refresh token, requiring login again. No grace period or
-cross-tab refresh coordination is introduced here. Existing access tokens retain
+invalidate the winner's refresh token, requiring login again. The server gives no grace
+period. The client avoids the situation instead: tabs take turns through the browser's
+Web Locks API, and a shared timestamp tells a waiting tab that the refresh has already
+happened. Existing access tokens retain
 their usual expiration behavior.
 
 Logout participates in the same lock and revokes the supplied token. It does not

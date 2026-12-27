@@ -2,7 +2,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-COPY Pursuit.slnx ./
+COPY Pursuit.slnx Directory.Build.props ./
 COPY src/Pursuit.Domain/Pursuit.Domain.csproj src/Pursuit.Domain/
 COPY src/Pursuit.Application/Pursuit.Application.csproj src/Pursuit.Application/
 COPY src/Pursuit.Infrastructure/Pursuit.Infrastructure.csproj src/Pursuit.Infrastructure/

@@ -70,13 +70,21 @@ Both requests try to lock the same user row inside a transaction. One rotates th
 
 ### What would you change before a public production release?
 
-I would add dependency readiness checks, bound the remaining resource-heavy inputs, rate-limit registration, refresh, and upload, verify resume file content, rehearse backup and restore, and test under representative load.
+I would add dependency readiness checks, rate-limit registration, refresh, and upload, scan resumes for malware, and rehearse backup and restore.
 
 ### Which design would you reconsider with more traffic?
 
-Offset pagination and SQL `Contains` are the first data-access candidates. I would measure query plans and response times, add supporting indexes, move deep pages to keyset pagination, and adopt full-text search when search quality or data volume requires it.
+SQL `Contains` first. The CI load test with 20,000 jobs put uncached search at 2.4 s for the 95th percentile. A covering index brought it to 2.1 s, and skipping an unneeded count query brought it to 0.7 s. The remaining cost is the text comparison on every open job, which only full-text search removes. After that I would move deep pages to keyset pagination.
+
+### What happens if two people edit the same job?
+
+Each job has a SQL Server `rowversion`. The client sends back the version it read, and the `UPDATE` compares it. The second save matches no row, and the API returns 409 instead of overwriting the first.
 
 ## Project stories for behavioral rounds
+
+### Hidden write correction
+
+`DbSet.Update` marks every loaded related entity as modified. Changing an application's status therefore also wrote back the applicant's user row, and a write that overlapped a deactivation could have restored the account. I replaced it with change tracking and added a test that deactivates the user between the read and the write.
 
 ### Security boundary correction
 
