@@ -1,8 +1,11 @@
+using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,6 +13,8 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Pursuit.Application.Interfaces;
 using Pursuit.Application.DTOs;
 using Pursuit.API.Controllers;
+using Pursuit.Application.Security;
+using Pursuit.IntegrationTests.Infrastructure;
 using Pursuit.Domain.Entities;
 using Pursuit.Domain.Enums;
 using Pursuit.Infrastructure.Persistence;
@@ -85,6 +90,69 @@ public class ApplicationUploadBoundaryTests
         storage.UploadCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("malware.exe", "application/pdf", "MZ")]
+    [InlineData("page.html", "application/pdf", "<script>alert(1)</script>")]
+    [InlineData("resume.docx", ResumeFilePolicy.DocxContentType, "%PDF-1.4")]
+    [InlineData("resume.docx", ResumeFilePolicy.DocxContentType, "PK\u0003\u0004")]
+    public async Task ContentThatDoesNotMatchTheDeclaredType_IsNotStored(
+        string fileName, string contentType, string content)
+    {
+        var storage = new CountingBlobStorageService();
+        var controller = new ApplicationsController(new LateDuplicateApplicationService(), storage);
+
+        var result = await controller.Apply(
+            Guid.NewGuid(), FormFile(fileName, contentType, Encoding.ASCII.GetBytes(content)), CancellationToken.None);
+
+        result.Should().BeOfType<BadRequestObjectResult>();
+        storage.UploadCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task StoredName_ComesFromTheContent_NotTheClientFileName()
+    {
+        using var buffer = new MemoryStream();
+        using (var archive = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            archive.CreateEntry("[Content_Types].xml");
+            archive.CreateEntry("word/document.xml");
+        }
+        var storage = new CountingBlobStorageService();
+        var controller = new ApplicationsController(new LateDuplicateApplicationService(), storage);
+
+        var action = () => controller.Apply(Guid.NewGuid(),
+            FormFile($"cv.{new string('x', 600)}", ResumeFilePolicy.DocxContentType, buffer.ToArray()),
+            CancellationToken.None);
+
+        await action.Should().ThrowAsync<InvalidOperationException>("the fake service rejects after the upload");
+        storage.LastFileName.Should().Be("resume.docx");
+    }
+
+    [Fact]
+    public async Task OversizedRequestBody_IsRejectedBeforeTheApplicationRuns()
+    {
+        using var seeker = await ApiSession.CreateAsync(_factory, UserRole.JobSeeker);
+        using var resume = new ByteArrayContent(new byte[ResumeFilePolicy.MaxRequestBytes + 1]);
+        resume.Headers.ContentType = new MediaTypeHeaderValue(ResumeFilePolicy.PdfContentType);
+        using var body = new MultipartFormDataContent
+        {
+            { new StringContent(Guid.NewGuid().ToString()), "jobId" },
+            { resume, "resume", "resume.pdf" }
+        };
+
+        using var response = await seeker.Client.PostAsync("/api/applications", body);
+
+        response.StatusCode.Should().BeOneOf(HttpStatusCode.BadRequest, HttpStatusCode.RequestEntityTooLarge);
+        (await response.Content.ReadAsStringAsync()).Should().NotContain("File size must not exceed",
+            "the framework limit must stop the read before the action measures the file");
+    }
+
+    private static FormFile FormFile(string fileName, string contentType, byte[] content) =>
+        new(new MemoryStream(content), 0, content.Length, "resume", fileName)
+        {
+            Headers = new HeaderDictionary(), ContentType = contentType
+        };
+
     [Fact]
     public async Task DuplicateDetectedAfterUpload_DeletesUnreferencedResume()
     {
@@ -129,10 +197,12 @@ public class ApplicationUploadBoundaryTests
     {
         public int UploadCount { get; private set; }
         public int DeleteCount { get; private set; }
+        public string? LastFileName { get; private set; }
 
         public Task<string> UploadAsync(Stream fileStream, string fileName, string contentType, CancellationToken cancellationToken = default)
         {
             UploadCount++;
+            LastFileName = fileName;
             return Task.FromResult("https://example.test/extra.pdf");
         }
 

@@ -4,6 +4,7 @@ using Pursuit.API.Middleware;
 using Pursuit.Application.Common;
 using Pursuit.Application.DTOs;
 using Pursuit.Application.Interfaces;
+using Pursuit.Application.Security;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Pursuit.Domain.Exceptions;
@@ -17,12 +18,6 @@ public sealed class ApplicationsController : ControllerBase
     private readonly IApplicationService _applicationService;
     private readonly IBlobStorageService _blobStorageService;
 
-    private static readonly string[] AllowedContentTypes =
-    [
-        "application/pdf",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-    ];
-
     public ApplicationsController(
         IApplicationService applicationService,
         IBlobStorageService blobStorageService)
@@ -33,6 +28,8 @@ public sealed class ApplicationsController : ControllerBase
 
     [HttpPost]
     [Authorize(Roles = "JobSeeker")]
+    [RequestSizeLimit(ResumeFilePolicy.MaxRequestBytes)]
+    [RequestFormLimits(MultipartBodyLengthLimit = ResumeFilePolicy.MaxRequestBytes)]
     public async Task<IActionResult> Apply(
         [FromForm] Guid jobId,
         IFormFile resume,
@@ -45,17 +42,21 @@ public sealed class ApplicationsController : ControllerBase
         if (resume is null || resume.Length == 0)
             return BadRequest(new ErrorResponse { StatusCode = 400, Message = "Resume file is required." });
 
-        if (!AllowedContentTypes.Contains(resume.ContentType))
+        if (!ResumeFilePolicy.IsAllowedContentType(resume.ContentType))
             return BadRequest(new ErrorResponse { StatusCode = 400, Message = "Only PDF and DOCX files are allowed." });
 
-        if (resume.Length > 5 * 1024 * 1024)
+        if (resume.Length > ResumeFilePolicy.MaxBytes)
             return BadRequest(new ErrorResponse { StatusCode = 400, Message = "File size must not exceed 5MB." });
+
+        await using var stream = resume.OpenReadStream();
+        var extension = ResumeFilePolicy.DetectExtension(stream, resume.ContentType);
+        if (extension is null)
+            return BadRequest(new ErrorResponse { StatusCode = 400, Message = "The file is not a valid PDF or DOCX document." });
 
         await _applicationService.EnsureCanApplyAsync(jobId, cancellationToken);
 
-        await using var stream = resume.OpenReadStream();
         var resumeUrl = await _blobStorageService.UploadAsync(
-            stream, resume.FileName, resume.ContentType, cancellationToken);
+            stream, $"resume{extension}", resume.ContentType, cancellationToken);
 
         var dto = new CreateApplicationDto
         {

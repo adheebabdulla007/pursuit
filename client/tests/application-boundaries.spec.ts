@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 
 test('resume validation and repeat application preserve one submitted application', async ({ page }) => {
@@ -51,7 +52,11 @@ test('resume validation and repeat application preserve one submitted applicatio
   await expect(page.getByText('File size must not exceed 5MB.')).toBeVisible()
   await expect(apply).toBeDisabled()
 
-  await resumeInput.setInputFiles({ name: 'resume.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from('Pursuit test document') })
+  await resumeInput.setInputFiles({ name: 'renamed.pdf', mimeType: 'application/pdf', buffer: Buffer.from('MZ not a document') })
+  await apply.click()
+  await expect(page.getByText('The file is not a valid PDF or DOCX document.')).toBeVisible()
+
+  await resumeInput.setInputFiles(fileURLToPath(new URL('./fixtures/resume.docx', import.meta.url)))
   await expect(apply).toBeEnabled()
   await apply.click()
   await expect(page.getByText('Application submitted.')).toBeVisible()
