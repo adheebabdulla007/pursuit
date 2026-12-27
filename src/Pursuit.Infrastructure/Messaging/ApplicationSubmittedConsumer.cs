@@ -166,9 +166,10 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
 
             await channel.DisposeAsync();
         }
-        catch (ObjectDisposedException)
+        catch (Exception ex)
         {
-            // RabbitMQ recovery can dispose the channel first.
+            // The channel is being abandoned. The broker or client recovery may already have closed it.
+            _logger.LogDebug(ex, "RabbitMQ channel was already closed.");
         }
     }
 }
