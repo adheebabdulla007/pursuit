@@ -2,19 +2,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route } from 'react-router-dom'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { AuthProvider } from '../context/AuthContext'
 import LoginPage from './LoginPage'
 
 function renderLoginPage(path = '/login') {
   return render(
     <MemoryRouter initialEntries={[path]}>
-      <AuthProvider>
+      <QueryClientProvider client={new QueryClient()}><AuthProvider>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/jobs" element={<div>Jobs Page Stub</div>} />
           <Route path="/jobs/:id" element={<div>Job Detail Stub</div>} />
         </Routes>
-      </AuthProvider>
+      </AuthProvider></QueryClientProvider>
     </MemoryRouter>
   )
 }
