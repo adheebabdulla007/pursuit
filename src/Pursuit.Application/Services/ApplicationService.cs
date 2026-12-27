@@ -70,7 +70,7 @@ public class ApplicationService : IApplicationService
         var job = await _jobRepository.GetByIdAsync(jobId, cancellationToken)
             ?? throw new KeyNotFoundException($"Job with ID {jobId} was not found.");
 
-        if (!job.IsActive)
+        if (!job.IsActive || !await _jobRepository.IsTenantHiringAsync(job.TenantId, cancellationToken))
             throw new BusinessRuleException("This job is no longer accepting applications.");
 
         if (await _applicationRepository.ExistsAsync(

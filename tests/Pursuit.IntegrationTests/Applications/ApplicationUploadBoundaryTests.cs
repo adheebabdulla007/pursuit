@@ -47,7 +47,11 @@ public class ApplicationUploadBoundaryTests
                 SalaryMax = 2_000, JobType = JobType.FullTime, IsActive = true
             };
             db.Tenants.Add(tenant);
-            db.Users.Add(seeker);
+            db.Users.AddRange(seeker, new User
+            {
+                Id = Guid.NewGuid(), TenantId = tenant.Id, Email = $"employer-{marker}@test.com",
+                PasswordHash = "x", FirstName = "Test", LastName = "Employer", Role = UserRole.Employer
+            });
             db.Jobs.Add(job);
             db.Applications.Add(new Domain.Entities.Application
             {
@@ -77,6 +81,7 @@ public class ApplicationUploadBoundaryTests
         var response = await client.PostAsync("/api/applications", body);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await response.Content.ReadAsStringAsync()).Should().Contain("already applied");
         storage.UploadCount.Should().Be(0);
     }
 

@@ -32,7 +32,10 @@ public class JobService : IJobService
         if (job is null)
             throw new KeyNotFoundException($"Job with ID {id} was not found.");
 
-        return MapToDto(job);
+        var dto = MapToDto(job);
+        // A job nobody can review is presented as closed; the employer's own setting is left untouched.
+        dto.IsActive = job.IsActive && await _jobRepository.IsTenantHiringAsync(job.TenantId, cancellationToken);
+        return dto;
     }
 
     public async Task<PagedResult<JobDto>> SearchAsync(

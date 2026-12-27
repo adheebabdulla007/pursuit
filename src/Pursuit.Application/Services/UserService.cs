@@ -10,15 +10,18 @@ public class UserService : IUserService
     private readonly IUserRepository _userRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
+    private readonly ICacheService _cacheService;
 
     public UserService(
         IUserRepository userRepository,
         ICurrentUserService currentUserService,
-        IRefreshTokenRepository refreshTokenRepository)
+        IRefreshTokenRepository refreshTokenRepository,
+        ICacheService cacheService)
     {
         _userRepository = userRepository;
         _currentUserService = currentUserService;
         _refreshTokenRepository = refreshTokenRepository;
+        _cacheService = cacheService;
     }
 
     public async Task<PagedResult<UserDto>> GetAllUsersAsync(int page, int pageSize, CancellationToken cancellationToken = default)
@@ -53,6 +56,9 @@ public class UserService : IUserService
                 await _refreshTokenRepository.RevokeAllForUserAsync(userId, cancellationToken);
             return true;
         }, cancellationToken);
+
+        // An employer's status decides whether the company's jobs are public.
+        await _cacheService.RenewVersionAsync(Common.JobSearchCache.VersionKey, cancellationToken);
     }
 
     private static UserDto MapToDto(User user) => new()

@@ -19,6 +19,11 @@ public interface IJobRepository : IRepository<Job>
         JobType? jobType,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// True while the company is active and at least one employer account can still review applications.
+    /// </summary>
+    Task<bool> IsTenantHiringAsync(Guid tenantId, CancellationToken cancellationToken = default);
+
     Task<int> CountAllAsync(CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<Job>> GetByTenantAsync(

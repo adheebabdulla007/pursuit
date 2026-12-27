@@ -1,4 +1,5 @@
-﻿using Microsoft.Data.SqlClient;
+using System.Linq.Expressions;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Pursuit.Application.Interfaces;
 using Pursuit.Domain.Entities;
@@ -10,6 +11,9 @@ namespace Pursuit.Infrastructure.Persistence.Repositories;
 
 public class JobRepository : Repository<Job>, IJobRepository
 {
+    private static readonly Expression<Func<Tenant, bool>> HiringTenant = tenant =>
+        tenant.IsActive && tenant.Users.Any(user => user.IsActive && user.Role == UserRole.Employer);
+
     public JobRepository(AppDbContext context) : base(context)
     {
     }
@@ -44,20 +48,8 @@ public class JobRepository : Repository<Job>, IJobRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var query = _dbSet
+        return await PublicJobs(title, location, jobType)
             .Include(j => j.Tenant)
-            .Where(j => j.IsActive);
-
-        if (!string.IsNullOrWhiteSpace(title))
-            query = query.Where(j => j.Title.Contains(title));
-
-        if (!string.IsNullOrWhiteSpace(location))
-            query = query.Where(j => j.Location.Contains(location));
-
-        if (jobType.HasValue)
-            query = query.Where(j => j.JobType == jobType.Value);
-
-        return await query
             .OrderByDescending(j => j.CreatedAt)
             .ThenByDescending(j => j.Id)
             .Skip((page - 1) * pageSize)
@@ -71,8 +63,25 @@ public class JobRepository : Repository<Job>, IJobRepository
         JobType? jobType,
         CancellationToken cancellationToken = default)
     {
+        return await PublicJobs(title, location, jobType).CountAsync(cancellationToken);
+    }
+
+    public async Task<bool> IsTenantHiringAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        return await _context.Tenants
+            .IgnoreQueryFilters()
+            .Where(HiringTenant)
+            .AnyAsync(t => t.Id == tenantId, cancellationToken);
+    }
+
+    private IQueryable<Job> PublicJobs(string? title, string? location, JobType? jobType)
+    {
+        // The User filter hides every employer from visitors and job seekers, so the hiring check would
+        // match nothing without IgnoreQueryFilters. Job itself has no filter: search is public by design.
+        var hiringTenants = _context.Tenants.IgnoreQueryFilters().Where(HiringTenant);
         var query = _dbSet
-            .Where(j => j.IsActive);
+            .IgnoreQueryFilters()
+            .Where(j => j.IsActive && hiringTenants.Any(t => t.Id == j.TenantId));
 
         if (!string.IsNullOrWhiteSpace(title))
             query = query.Where(j => j.Title.Contains(title));
@@ -83,7 +92,7 @@ public class JobRepository : Repository<Job>, IJobRepository
         if (jobType.HasValue)
             query = query.Where(j => j.JobType == jobType.Value);
 
-        return await query.CountAsync(cancellationToken);
+        return query;
     }
 
     public async Task<int> CountAllAsync(CancellationToken cancellationToken = default)

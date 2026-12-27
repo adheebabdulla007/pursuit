@@ -57,6 +57,7 @@ public class JobSearchPaginationTests
             var oldest = NewJob(oldestId, tenant.Id, $"{marker}-oldest");
 
             db.Tenants.Add(tenant);
+            db.Users.Add(NewEmployer(tenant.Id, marker));
             db.Jobs.AddRange(lower, higher, oldest);
             await db.SaveChangesAsync();
 
@@ -87,6 +88,7 @@ public class JobSearchPaginationTests
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var tenant = NewTenant(marker);
             db.Tenants.Add(tenant);
+            db.Users.Add(NewEmployer(tenant.Id, marker));
             db.Jobs.Add(NewJob(closedId, tenant.Id, marker, isActive: false));
             await db.SaveChangesAsync();
         }
@@ -162,6 +164,17 @@ public class JobSearchPaginationTests
         Id = Guid.NewGuid(),
         Name = $"Pagination {marker}",
         Slug = marker
+    };
+
+    private static User NewEmployer(Guid tenantId, string marker) => new()
+    {
+        Id = Guid.NewGuid(),
+        TenantId = tenantId,
+        Email = $"{marker}@test.com",
+        PasswordHash = "x",
+        FirstName = "Active",
+        LastName = "Employer",
+        Role = UserRole.Employer
     };
 
     private static Job NewJob(Guid id, Guid tenantId, string title, bool isActive = true) => new()
