@@ -31,33 +31,59 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var connection = await ConnectWithRetryAsync(stoppingToken);
-        _channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
+        var delay = TimeSpan.FromSeconds(2);
+        const int maxDelaySeconds = 30;
 
-        await _channel.ExchangeDeclareAsync(
+        // An exception that leaves this method stops the whole host, so every setup failure is retried here.
+        while (true)
+        {
+            try
+            {
+                await ConsumeUntilStoppedAsync(stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "RabbitMQ consumer setup failed, retrying in {Delay}s.", delay.TotalSeconds);
+                await CloseChannelAsync(CancellationToken.None);
+                await Task.Delay(delay, stoppingToken);
+                delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, maxDelaySeconds));
+            }
+        }
+    }
+
+    private async Task ConsumeUntilStoppedAsync(CancellationToken stoppingToken)
+    {
+        var connection = await _connectionProvider.GetConnectionAsync(stoppingToken);
+        var channel = _channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
+
+        await channel.ExchangeDeclareAsync(
             exchange: ExchangeName,
             type: ExchangeType.Direct,
             durable: true,
             autoDelete: false,
             cancellationToken: stoppingToken);
 
-        await _channel.QueueDeclareAsync(
+        await channel.QueueDeclareAsync(
             queue: QueueName,
             durable: true,
             exclusive: false,
             autoDelete: false,
             cancellationToken: stoppingToken);
 
-        await _channel.QueueBindAsync(
+        await channel.QueueBindAsync(
             queue: QueueName,
             exchange: ExchangeName,
             routingKey: RoutingKey,
             cancellationToken: stoppingToken);
 
-        await _channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false,
+        await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false,
             cancellationToken: stoppingToken);
 
-        var consumer = new AsyncEventingBasicConsumer(_channel);
+        var consumer = new AsyncEventingBasicConsumer(channel);
 
         consumer.ReceivedAsync += async (sender, args) =>
         {
@@ -66,7 +92,7 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
                 if (!ApplicationSubmittedMessageParser.TryParse(args.Body.Span, out var message))
                 {
                     _logger.LogWarning("Received malformed application notification. Acknowledging to discard.");
-                    await _channel.BasicAckAsync(args.DeliveryTag, multiple: false);
+                    await channel.BasicAckAsync(args.DeliveryTag, multiple: false);
                     return;
                 }
 
@@ -94,7 +120,7 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
                     _logger.LogError("Application notification exhausted SMTP retries. Error type: {ErrorType}.",
                         lastError.GetType().Name);
 
-                await _channel.BasicAckAsync(args.DeliveryTag, multiple: false);
+                await channel.BasicAckAsync(args.DeliveryTag, multiple: false);
             }
             catch (Exception ex)
             {
@@ -102,7 +128,7 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
                 try
                 {
                     await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
-                    await _channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: true);
+                    await channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: true);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {
@@ -111,48 +137,24 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
             }
         };
 
-        await _channel.BasicConsumeAsync(
+        await channel.BasicConsumeAsync(
             queue: QueueName,
             autoAck: false,
             consumer: consumer,
             cancellationToken: stoppingToken);
 
-        try
-        {
-            await Task.Delay(Timeout.Infinite, stoppingToken);
-        }
-        catch (OperationCanceledException)
-        {
-            // stoppingToken cancelled — application is shutting down, exit cleanly
-        }
-    }
-
-    private async Task<IConnection> ConnectWithRetryAsync(CancellationToken stoppingToken)
-    {
-        var delay = TimeSpan.FromSeconds(2);
-        const int maxDelaySeconds = 30;
-
-        while (!stoppingToken.IsCancellationRequested)
-        {
-            try
-            {
-                return await _connectionProvider.GetConnectionAsync(stoppingToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "RabbitMQ connection failed, retrying in {Delay}s.", delay.TotalSeconds);
-                await Task.Delay(delay, stoppingToken);
-                delay = TimeSpan.FromSeconds(Math.Min(delay.TotalSeconds * 2, maxDelaySeconds));
-            }
-        }
-
-        throw new OperationCanceledException(stoppingToken);
+        // Once subscribed, the client library recovers dropped connections by itself.
+        await Task.Delay(Timeout.Infinite, stoppingToken);
     }
 
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken);
+        await CloseChannelAsync(cancellationToken);
+    }
 
+    private async Task CloseChannelAsync(CancellationToken cancellationToken)
+    {
         var channel = Interlocked.Exchange(ref _channel, null);
         if (channel is null)
             return;
@@ -166,7 +168,7 @@ public sealed class ApplicationSubmittedConsumer : BackgroundService
         }
         catch (ObjectDisposedException)
         {
-            // RabbitMQ recovery can dispose the channel while the host is stopping.
+            // RabbitMQ recovery can dispose the channel first.
         }
     }
 }
