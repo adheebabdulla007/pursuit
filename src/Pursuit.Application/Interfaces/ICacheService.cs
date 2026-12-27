@@ -8,5 +8,8 @@ public interface ICacheService
 
     Task RemoveAsync(string key, CancellationToken cancellationToken = default);
 
-    Task RemoveByPrefixAsync(string prefix, CancellationToken cancellationToken = default);
+    /// <summary>Returns the current version stored at the key, or null when the cache is unavailable.</summary>
+    Task<string?> GetVersionAsync(string key, CancellationToken cancellationToken = default);
+
+    Task RenewVersionAsync(string key, CancellationToken cancellationToken = default);
 }

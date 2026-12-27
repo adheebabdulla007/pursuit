@@ -71,25 +71,35 @@ public sealed class RedisCacheService : ICacheService
         }
     }
 
-    public async Task RemoveByPrefixAsync(string prefix, CancellationToken cancellationToken = default)
+    public async Task<string?> GetVersionAsync(string key, CancellationToken cancellationToken = default)
+    {
+        if (!_connectionMultiplexer.IsConnected)
+            return null;
+
+        try
+        {
+            var value = await _connectionMultiplexer.GetDatabase().StringGetAsync(key);
+            return value.IsNullOrEmpty ? "initial" : value.ToString();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Redis version GET failed for key {Key}. Bypassing the cache.", key);
+            return null;
+        }
+    }
+
+    public async Task RenewVersionAsync(string key, CancellationToken cancellationToken = default)
     {
         if (!_connectionMultiplexer.IsConnected)
             return;
 
         try
         {
-            var server = _connectionMultiplexer.GetServer(_connectionMultiplexer.GetEndPoints().First());
-            var keys = server.Keys(pattern: $"{prefix}*").ToArray();
-
-            if (keys.Length == 0)
-                return;
-
-            var db = _connectionMultiplexer.GetDatabase();
-            await db.KeyDeleteAsync(keys);
+            await _connectionMultiplexer.GetDatabase().StringSetAsync(key, Guid.NewGuid().ToString("N"));
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Redis prefix DELETE failed for prefix {Prefix}.", prefix);
+            _logger.LogWarning(ex, "Redis version SET failed for key {Key}.", key);
         }
     }
 }

@@ -9,7 +9,7 @@ namespace Pursuit.Application.Services;
 
 public class JobService : IJobService
 {
-    private const string SearchCacheKeyPrefix = "pursuit:jobs:search:";
+    private const int MaxSearchTextLength = 200;
 
     private readonly IJobRepository _jobRepository;
     private readonly ICurrentUserService _currentUserService;
@@ -45,10 +45,17 @@ public class JobService : IJobService
     {
         PaginationPolicy.EnsureValid(page, pageSize);
 
-        var cacheKey = $"{SearchCacheKeyPrefix}{title}:{location}:{jobType}:{page}:{pageSize}";
+        if (title?.Length > MaxSearchTextLength || location?.Length > MaxSearchTextLength)
+            throw new InvalidRequestException($"Search text must be {MaxSearchTextLength} characters or less.");
 
-        var cached = await _cacheService.GetAsync<PagedResult<JobDto>>(cacheKey, cancellationToken);
-        if (cached is not null)
+        // The version must be read before the database, or a concurrent write could be cached as current.
+        var version = await _cacheService.GetVersionAsync(JobSearchCache.VersionKey, cancellationToken);
+        var cacheKey = version is null
+            ? null
+            : JobSearchCache.BuildKey(version, title, location, jobType, page, pageSize);
+
+        if (cacheKey is not null
+            && await _cacheService.GetAsync<PagedResult<JobDto>>(cacheKey, cancellationToken) is { } cached)
             return cached;
 
         var jobs = await _jobRepository.SearchAsync(title, location, jobType, page, pageSize, cancellationToken);
@@ -62,7 +69,8 @@ public class JobService : IJobService
             PageSize = pageSize
         };
 
-        await _cacheService.SetAsync(cacheKey, result, TimeSpan.FromMinutes(5), cancellationToken);
+        if (cacheKey is not null)
+            await _cacheService.SetAsync(cacheKey, result, JobSearchCache.Lifetime, cancellationToken);
 
         return result;
     }
@@ -86,7 +94,7 @@ public class JobService : IJobService
         };
 
         await _jobRepository.AddAsync(job, cancellationToken);
-        await _cacheService.RemoveByPrefixAsync(SearchCacheKeyPrefix, cancellationToken);
+        await _cacheService.RenewVersionAsync(JobSearchCache.VersionKey, cancellationToken);
 
         var created = await _jobRepository.GetByIdAsync(job.Id, cancellationToken)
             ?? throw new InvalidOperationException("Job was created but could not be reloaded.");
@@ -111,7 +119,7 @@ public class JobService : IJobService
         job.IsActive = dto.IsActive;
 
         await _jobRepository.UpdateAsync(job, cancellationToken);
-        await _cacheService.RemoveByPrefixAsync(SearchCacheKeyPrefix, cancellationToken);
+        await _cacheService.RenewVersionAsync(JobSearchCache.VersionKey, cancellationToken);
 
         return MapToDto(job);
     }
@@ -125,7 +133,7 @@ public class JobService : IJobService
             throw new ForbiddenAccessException("You do not have permission to delete this job.");
 
         await _jobRepository.DeleteAsync(job, cancellationToken);
-        await _cacheService.RemoveByPrefixAsync(SearchCacheKeyPrefix, cancellationToken);
+        await _cacheService.RenewVersionAsync(JobSearchCache.VersionKey, cancellationToken);
     }
 
     public async Task<PagedResult<JobDto>> GetByTenantAsync(
