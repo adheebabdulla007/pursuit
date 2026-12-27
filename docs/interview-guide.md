@@ -74,7 +74,9 @@ I would add dependency readiness checks, rate-limit registration, refresh, and u
 
 ### Which design would you reconsider with more traffic?
 
-SQL `Contains` first. The CI load test with 20,000 jobs put uncached search at 2.4 s for the 95th percentile. A covering index brought it to 2.1 s, and skipping an unneeded count query brought it to 0.7 s. The remaining cost is the text comparison on every open job, which only full-text search removes. After that I would move deep pages to keyset pagination.
+SQL `Contains` first. With 20,000 jobs, one search costs about 14 ms of SQL Server CPU, and nearly all of it is the text comparison on every open job. A covering index lowered the 95th percentile of uncached searches under load from about 0.45 s to 0.3 s, but only full-text search removes the scan.
+
+I learned to check the test data too. My first load test put every job under one company, which made SQL Server choose a plan that no real data set would cause. After that I would move deep pages to keyset pagination.
 
 ### What happens if two people edit the same job?
 

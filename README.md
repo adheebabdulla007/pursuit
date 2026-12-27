@@ -69,7 +69,7 @@ With the Docker Compose stack running, this checks the full flow from the reposi
 node tests/stack/smoke.mjs
 ```
 
-CI also seeds 20,000 jobs and runs [`tests/stack/load.js`](tests/stack/load.js) with 60 simulated users. On a GitHub runner, 95% of cached searches finish within about 50 ms and uncached ones within about 0.8 s.
+CI also seeds 20,000 jobs across 500 companies and runs [`tests/stack/load.js`](tests/stack/load.js) with 60 simulated users. In three runs on a GitHub runner, 95% of repeated searches finished within 41 ms and uncached ones within 0.35 s, with no failed requests.
 
 ## Known limitations
 

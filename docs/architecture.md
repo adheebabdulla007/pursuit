@@ -93,7 +93,7 @@ A job is public while it is open, its company is active, and at least one employ
 
 Redis failure is treated as a cache miss. The SQL database remains authoritative, and cache exceptions are logged rather than returned to the browser.
 
-Current SQL search uses `Contains` and offset pagination. Search text is limited to 200 characters. A covering index supplies the search order and the filtered columns, and the total is counted only when the page is full. CI measures this with 20,000 jobs. The text comparison itself still reads every open job, so full-text search is the next step for larger data.
+Current SQL search uses `Contains` and offset pagination. Search text is limited to 200 characters. A covering index supplies the search order and the filtered columns, and the total is counted only when the page is full. CI measures this with 20,000 jobs across 500 companies. The text comparison itself still reads every open job, so full-text search is the next step for larger data.
 
 ## Application submission
 

@@ -44,7 +44,8 @@ First versioned release. It contains the fixes from the December 2026 audit.
 
 ### Performance
 
-- Uncached search with 20,000 jobs: 95th percentile down from 2.4 s to 0.7 s in the CI load test.
+- A covering index for public search. With 20,000 jobs and 60 simulated users, the 95th percentile of uncached searches was 0.29 to 0.35 s with the index and 0.43 to 0.49 s without it, over three runs each.
+- The total is counted only when a result page is full.
 
 ### Upgrading
 

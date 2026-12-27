@@ -1,4 +1,4 @@
-// k6 load test for the public endpoints. Run by CI against the Docker Compose stack with 20,000 seeded jobs.
+// k6 load test for the public endpoints. Run by CI against the Docker Compose stack with 20,000 seeded jobs in 500 companies.
 import http from 'k6/http'
 import { check } from 'k6'
 
@@ -16,7 +16,7 @@ export const options = {
     checks: ['rate>0.99'],
     'http_req_duration{name:list}': ['p(95)<500'],
     'http_req_duration{name:detail}': ['p(95)<500'],
-    'http_req_duration{name:uncached}': ['p(95)<2000'],
+    'http_req_duration{name:uncached}': ['p(95)<1000'],
   },
 }
 
