@@ -43,7 +43,7 @@ public sealed class AuthService : IAuthService
         if (await _userRepository.ExistsByEmailAsync(dto.Email, cancellationToken))
             throw new BusinessRuleException($"An account with email {dto.Email} already exists.");
 
-        Guid? tenantId = null;
+        Tenant? tenant = null;
 
         if (role == UserRole.Employer)
         {
@@ -55,16 +55,13 @@ public sealed class AuthService : IAuthService
             if (await _tenantRepository.ExistsBySlugAsync(slug, cancellationToken))
                 throw new BusinessRuleException($"A company with the name '{dto.TenantName}' already exists.");
 
-            var tenant = new Tenant
+            tenant = new Tenant
             {
                 Id = Guid.NewGuid(),
                 Name = dto.TenantName,
                 Slug = slug,
                 IsActive = true
             };
-
-            await _tenantRepository.AddAsync(tenant, cancellationToken);
-            tenantId = tenant.Id;
         }
 
         var user = new User
@@ -75,10 +72,10 @@ public sealed class AuthService : IAuthService
             Email = dto.Email,
             PasswordHash = _passwordHasher.Hash(dto.Password),
             Role = role,
-            TenantId = tenantId
+            TenantId = tenant?.Id
         };
 
-        await _userRepository.AddAsync(user, cancellationToken);
+        await _userRepository.AddAccountAsync(user, tenant, cancellationToken);
 
         return await IssueSessionAsync(user.Id, user.PasswordHash, cancellationToken);
     }
