@@ -37,6 +37,12 @@ public class JobConfiguration : IEntityTypeConfiguration<Job>
         builder.Property(j => j.RowVersion)
             .IsRowVersion();
 
+        // Matches the public search order. The included columns let text filters scan this narrow
+        // index instead of the full rows, which carry long descriptions.
+        builder.HasIndex(j => new { j.IsActive, j.CreatedAt, j.Id })
+            .IsDescending(false, true, true)
+            .IncludeProperties(j => new { j.TenantId, j.Title, j.Location, j.JobType });
+
         builder.HasOne(j => j.Tenant)
             .WithMany(t => t.Jobs)
             .HasForeignKey(j => j.TenantId)

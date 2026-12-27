@@ -112,6 +112,11 @@ namespace Pursuit.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("IsActive", "CreatedAt", "Id")
+                        .IsDescending(false, true, true);
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("IsActive", "CreatedAt", "Id"), new[] { "TenantId", "Title", "Location", "JobType" });
+
                     b.HasIndex("TenantId");
 
                     b.ToTable("Jobs");
