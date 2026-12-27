@@ -82,17 +82,21 @@ public sealed class AuthService : IAuthService
 
     public async Task<AuthResponseDto> LoginAsync(LoginDto dto, CancellationToken cancellationToken = default)
     {
-        var user = await _userRepository.GetByEmailAsync(dto.Email, cancellationToken)
-            ?? throw new UnauthorizedAccessException("Invalid email or password.");
+        var user = await _userRepository.GetByEmailAsync(dto.Email, cancellationToken);
 
-        if (!_passwordHasher.Verify(dto.Password, user.PasswordHash))
+        if (!_passwordHasher.Verify(dto.Password, user?.PasswordHash) || user is null)
             throw new UnauthorizedAccessException("Invalid email or password.");
 
-        return await IssueSessionAsync(user.Id, user.PasswordHash, cancellationToken);
+        // Only a successful login has the plain password needed to strengthen an older hash.
+        var upgradedHash = _passwordHasher.NeedsRehash(user.PasswordHash)
+            ? _passwordHasher.Hash(dto.Password)
+            : null;
+
+        return await IssueSessionAsync(user.Id, user.PasswordHash, cancellationToken, upgradedHash);
     }
 
     private Task<AuthResponseDto> IssueSessionAsync(Guid userId, string verifiedPasswordHash,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? upgradedHash = null)
     {
         return _refreshTokenRepository.ExecuteWithUserLockAsync(userId, async () =>
         {
@@ -101,6 +105,12 @@ public sealed class AuthService : IAuthService
             if (user.PasswordHash != verifiedPasswordHash)
                 throw new UnauthorizedAccessException("Invalid email or password.");
             await EnsureAccountAllowedAsync(user, cancellationToken);
+            if (upgradedHash is not null)
+            {
+                user.PasswordHash = upgradedHash;
+                await _userRepository.UpdateAsync(user, cancellationToken);
+            }
+
             return new AuthResponseDto
             {
                 Token = _tokenService.GenerateToken(user),
