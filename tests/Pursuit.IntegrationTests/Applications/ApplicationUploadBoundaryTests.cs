@@ -108,6 +108,21 @@ public class ApplicationUploadBoundaryTests
         storage.UploadCount.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(0xFF)]
+    [InlineData(0x00)]
+    public async Task DamagedArchive_IsRejectedAsInvalidContent(byte filler)
+    {
+        // An end-of-directory record whose size and offset fields are nonsense.
+        byte[] damaged = [.. new byte[64], 0x50, 0x4B, 0x05, 0x06, .. Enumerable.Repeat(filler, 16), 0, 0];
+        var controller = new ApplicationsController(new LateDuplicateApplicationService(), new CountingBlobStorageService());
+
+        var result = await controller.Apply(
+            Guid.NewGuid(), FormFile("resume.docx", ResumeFilePolicy.DocxContentType, damaged), CancellationToken.None);
+
+        result.Should().BeOfType<BadRequestObjectResult>();
+    }
+
     [Fact]
     public async Task StoredName_ComesFromTheContent_NotTheClientFileName()
     {

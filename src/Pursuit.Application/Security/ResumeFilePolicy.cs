@@ -52,7 +52,8 @@ public static class ResumeFilePolicy
             return archive.GetEntry("[Content_Types].xml") is not null
                 && archive.GetEntry("word/document.xml") is not null;
         }
-        catch (InvalidDataException)
+        // A damaged archive points outside the file, which the upload stream reports as an argument or I/O error.
+        catch (Exception ex) when (ex is InvalidDataException or ArgumentOutOfRangeException or IOException)
         {
             return false;
         }
