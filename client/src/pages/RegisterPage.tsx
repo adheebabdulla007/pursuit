@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/useAuth'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { Card } from '../components/ui/Card'
 import { Alert } from '../components/ui/Alert'
+import { readReturnTo } from '../routes/returnTo'
 import { roleHomePath } from '../routes/roleHomePath'
 
 function RegisterPage() {
@@ -18,6 +19,7 @@ function RegisterPage() {
   const [isLoading, setIsLoading] = useState(false)
   const { register } = useAuth()
   const navigate = useNavigate()
+  const { search } = useLocation()
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -33,7 +35,7 @@ function RegisterPage() {
         role,
         tenantName: role === 'Employer' ? tenantName : undefined,
       })
-      navigate(roleHomePath(user.role))
+      navigate(readReturnTo(search) ?? roleHomePath(user.role))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed.')
     } finally {
@@ -106,7 +108,7 @@ function RegisterPage() {
         </form>
         <p className="text-sm text-neutral-600 text-center mt-4">
           Already have an account?{' '}
-          <Link to="/login" className="text-primary-600 hover:underline">
+          <Link to={{ pathname: '/login', search }} className="text-primary-600 hover:underline">
             Log in
           </Link>
         </p>
