@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import JobsPage from './JobsPage'
 import { AuthContext } from '../context/auth-context'
+import type { CurrentUser } from '../types/auth'
 
 function createTestQueryClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -15,11 +16,16 @@ function BackButton() {
   return <button onClick={() => navigate(-1)}>Browser back</button>
 }
 
-function renderJobsPage(initialPath = '/jobs', entries = [initialPath], initialIndex = entries.length - 1) {
+function renderJobsPage(
+  initialPath = '/jobs',
+  entries = [initialPath],
+  initialIndex = entries.length - 1,
+  user: CurrentUser | null = null,
+) {
   const queryClient = createTestQueryClient()
   return render(
     <AuthContext.Provider value={{
-      user: null,
+      user,
       isLoading: false,
       login: vi.fn(),
       register: vi.fn(),
@@ -240,5 +246,37 @@ describe('JobsPage', () => {
 
     const lastUrl = fetchMock.mock.calls.at(-1)?.[0] as string
     expect(lastUrl).toContain('page=2')
+  })
+
+  it('does not carry a submitted application or chosen resume over to another job', async () => {
+    const jobs = [makeJob({ id: 'job-1', title: 'First Role' }), makeJob({ id: 'job-2', title: 'Second Role' })]
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/api/auth/csrf')) return jsonResponse({ token: 'csrf-test' })
+      if (url.includes('/api/applications')) return jsonResponse({}, 201)
+      const match = /\/api\/jobs\/([^/?]+)$/.exec(url)
+      if (match) return jsonResponse(jobs.find((job) => job.id === match[1]))
+      return jsonResponse({ items: jobs, totalCount: 2, page: 1, pageSize: 10 })
+    }))
+    const user = userEvent.setup()
+    renderJobsPage('/jobs/job-1', ['/jobs/job-1'], 0, {
+      email: 'seeker@test.com', role: 'JobSeeker', tenantId: null,
+    })
+    const resume = () => screen.getByLabelText(/Resume/) as HTMLInputElement
+    const pdf = new File(['%PDF-1.4'], 'cv.pdf', { type: 'application/pdf' })
+
+    await screen.findByRole('heading', { level: 1, name: 'First Role' })
+    fireEvent.change(resume(), { target: { files: [pdf] } })
+    await user.click(screen.getAllByRole('link', { name: /Second Role/ })[0])
+    await screen.findByRole('heading', { level: 1, name: 'Second Role' })
+    expect(screen.getByRole('button', { name: 'Apply for this role' })).toBeDisabled()
+
+    fireEvent.change(resume(), { target: { files: [pdf] } })
+    await user.click(screen.getByRole('button', { name: 'Apply for this role' }))
+    expect(await screen.findByText('Application submitted.')).toBeInTheDocument()
+
+    await user.click(screen.getAllByRole('link', { name: /First Role/ })[0])
+    await screen.findByRole('heading', { level: 1, name: 'First Role' })
+    expect(screen.queryByText('Application submitted.')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Apply for this role' })).toBeDisabled()
   })
 })
