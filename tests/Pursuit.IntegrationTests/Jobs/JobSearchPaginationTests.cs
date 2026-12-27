@@ -71,7 +71,12 @@ public class JobSearchPaginationTests
         var firstPage = await GetPageAsync(client, marker, page: 1, pageSize: 2);
         var secondPage = await GetPageAsync(client, marker, page: 2, pageSize: 2);
 
+        var beyondLastPage = await GetPageAsync(client, marker, page: 3, pageSize: 2);
+
         firstPage.TotalCount.Should().Be(3);
+        secondPage.TotalCount.Should().Be(3);
+        beyondLastPage.TotalCount.Should().Be(3);
+        beyondLastPage.Items.Should().BeEmpty();
         firstPage.Items.Select(job => job.Id).Should().Equal(higherId, lowerId);
         secondPage.Items.Select(job => job.Id).Should().Equal(oldestId);
         secondPage.Items.Should().NotContain(job => firstPage.Items.Any(first => first.Id == job.Id));

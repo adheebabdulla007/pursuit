@@ -62,7 +62,11 @@ public class JobService : IJobService
             return cached;
 
         var jobs = await _jobRepository.SearchAsync(title, location, jobType, page, pageSize, cancellationToken);
-        var total = await _jobRepository.CountAsync(title, location, jobType, cancellationToken);
+        // A page that is not full is the last one, so the total is known without scanning again.
+        var isLastPage = jobs.Count < pageSize && (page == 1 || jobs.Count > 0);
+        var total = isLastPage
+            ? (page - 1) * pageSize + jobs.Count
+            : await _jobRepository.CountAsync(title, location, jobType, cancellationToken);
 
         var result = new PagedResult<JobDto>
         {
