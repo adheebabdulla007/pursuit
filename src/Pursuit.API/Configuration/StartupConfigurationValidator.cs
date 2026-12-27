@@ -30,6 +30,7 @@ public static class StartupConfigurationValidator
             Require(configuration, "RabbitMqSettings:ServerName", failures);
         var blobConnection = Require(configuration, "AzureBlobSettings:ConnectionString", failures);
         Require(configuration, "AzureBlobSettings:ContainerName", failures);
+        ValidateBlobPublicEndpoint(configuration, isProduction, failures);
 
         var smtpEnabledSetting = configuration["SmtpSettings:Enabled"];
         var smtpEnabled = bool.TryParse(smtpEnabledSetting, out var parsedSmtpEnabled) && parsedSmtpEnabled;
@@ -84,6 +85,27 @@ public static class StartupConfigurationValidator
         if (failures.Count != 0)
             throw new InvalidOperationException(
                 "Invalid startup configuration:" + Environment.NewLine + string.Join(Environment.NewLine, failures));
+    }
+
+    private static void ValidateBlobPublicEndpoint(
+        IConfiguration configuration,
+        bool isProduction,
+        ICollection<string> failures)
+    {
+        var value = configuration["AzureBlobSettings:PublicEndpoint"];
+        if (string.IsNullOrWhiteSpace(value))
+            return;
+
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var endpoint)
+            || endpoint.Scheme is not ("http" or "https")
+            || endpoint.PathAndQuery != "/")
+        {
+            failures.Add("AzureBlobSettings:PublicEndpoint must be an http or https origin without a path.");
+            return;
+        }
+
+        if (isProduction && endpoint.Scheme != Uri.UriSchemeHttps)
+            failures.Add("Production AzureBlobSettings:PublicEndpoint must use https.");
     }
 
     private static string? Require(

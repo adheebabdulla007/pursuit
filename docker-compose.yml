@@ -77,6 +77,8 @@ services:
       AdminBootstrapSettings__Email: "${ADMIN_EMAIL:-}"
       AdminBootstrapSettings__Password: "${ADMIN_PASSWORD:-}"
       AzureBlobSettings__ConnectionString: "UseDevelopmentStorage=true;DevelopmentStorageProxyUri=http://azurite"
+      # The API reaches storage as "azurite"; the browser that opens a resume link cannot.
+      AzureBlobSettings__PublicEndpoint: "http://localhost:10000"
       AzureBlobSettings__ContainerName: "resumes"
     depends_on:
       migrate:

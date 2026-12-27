@@ -157,6 +157,20 @@ public sealed class StartupConfigurationValidatorTests
         act.Should().NotThrow();
     }
 
+    [Theory]
+    [InlineData("files.example.com", "*must be an http or https origin*")]
+    [InlineData("https://files.example.com/resumes", "*must be an http or https origin*")]
+    [InlineData("http://files.example.com", "*PublicEndpoint must use https*")]
+    public void Validate_rejects_unusable_blob_public_endpoint(string endpoint, string message)
+    {
+        var values = ValidValues();
+        values["AzureBlobSettings:PublicEndpoint"] = endpoint;
+
+        var act = () => StartupConfigurationValidator.Validate(BuildConfiguration(values), isProduction: true);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage(message);
+    }
+
     private static IConfiguration BuildConfiguration(Dictionary<string, string?>? values = null) =>
         new ConfigurationBuilder().AddInMemoryCollection(values ?? ValidValues()).Build();
 

@@ -15,6 +15,8 @@ settings through the deployment platform's secret store or environment variables
 - `RabbitMqSettings__UseTls=true` and `RabbitMqSettings__ServerName` matching
   the broker certificate's DNS name (normally port 5671)
 - `AzureBlobSettings__ConnectionString`
+- `AzureBlobSettings__PublicEndpoint` (optional): the origin browsers use for resume
+  links when it differs from the address the API uses to reach storage
 - `SmtpSettings__Enabled=true`, `Host`, `Port`, `Username`, `Password`, and
   `FromAddress`
 - `SmtpSettings__Security=StartTls` (normally port 587) or `SslOnConnect`
