@@ -1,3 +1,5 @@
+using Pursuit.Domain.Exceptions;
+
 namespace Pursuit.Application.Common;
 
 public static class PaginationPolicy
@@ -8,16 +10,15 @@ public static class PaginationPolicy
     public static void EnsureValid(int page, int pageSize)
     {
         if (page < 1)
-            throw new ArgumentException("Page must be at least 1.", nameof(page));
+            throw new InvalidRequestException("Page must be at least 1.");
 
         if (pageSize < 1 || pageSize > MaxPageSize)
         {
-            throw new ArgumentException(
-                $"Page size must be between 1 and {MaxPageSize}.",
-                nameof(pageSize));
+            throw new InvalidRequestException(
+                $"Page size must be between 1 and {MaxPageSize}.");
         }
 
         if ((long)(page - 1) * pageSize > int.MaxValue)
-            throw new ArgumentException("The requested page is too large.", nameof(page));
+            throw new InvalidRequestException("The requested page is too large.");
     }
 }

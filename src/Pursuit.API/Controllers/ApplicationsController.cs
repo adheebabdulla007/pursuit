@@ -6,6 +6,7 @@ using Pursuit.Application.DTOs;
 using Pursuit.Application.Interfaces;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Pursuit.Domain.Exceptions;
 
 namespace Pursuit.API.Controllers;
 
@@ -76,7 +77,7 @@ public sealed class ApplicationsController : ControllerBase
             && sql.Number is 2601 or 2627)
         {
             await _blobStorageService.DeleteAsync(resumeUrl, CancellationToken.None);
-            throw new InvalidOperationException("You have already applied to this job.", ex);
+            throw new BusinessRuleException("You have already applied to this job.", ex);
         }
         return CreatedAtAction(nameof(GetMyApplications), null, result);
     }

@@ -28,7 +28,14 @@ public sealed class ExceptionMiddleware
         {
             await _next(context);
         }
-        catch (Exception ex)
+        catch (Exception) when (context.RequestAborted.IsCancellationRequested)
+        {
+            // The caller has gone, so there is nobody to answer and nothing to repair.
+            _logger.LogInformation("Request aborted by the client for {Method} {Path}",
+                context.Request.Method,
+                context.Request.Path);
+        }
+        catch (Exception ex) when (!context.Response.HasStarted)
         {
             await HandleExceptionAsync(context, ex);
         }
@@ -43,8 +50,9 @@ public sealed class ExceptionMiddleware
             KeyNotFoundException => (HttpStatusCode.NotFound, exception.Message, LogLevel.Warning),
             UnauthorizedAccessException => (HttpStatusCode.Unauthorized, exception.Message, LogLevel.Warning),
             ForbiddenAccessException => (HttpStatusCode.Forbidden, exception.Message, LogLevel.Warning),
-            InvalidOperationException => (HttpStatusCode.BadRequest, exception.Message, LogLevel.Warning),
-            ArgumentException => (HttpStatusCode.BadRequest, exception.Message, LogLevel.Warning),
+            BusinessRuleException => (HttpStatusCode.BadRequest, exception.Message, LogLevel.Warning),
+            BadHttpRequestException badRequest => ((HttpStatusCode)badRequest.StatusCode, "The request could not be read.", LogLevel.Warning),
+            InvalidRequestException => (HttpStatusCode.BadRequest, exception.Message, LogLevel.Warning),
             _ => (HttpStatusCode.InternalServerError, "An unexpected error occurred.", LogLevel.Error)
         };
 

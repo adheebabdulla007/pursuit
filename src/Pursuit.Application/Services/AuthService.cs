@@ -4,6 +4,7 @@ using Pursuit.Application.Interfaces;
 using Pursuit.Application.Security;
 using Pursuit.Domain.Entities;
 using Pursuit.Domain.Enums;
+using Pursuit.Domain.Exceptions;
 
 namespace Pursuit.Application.Services;
 
@@ -37,22 +38,22 @@ public sealed class AuthService : IAuthService
     public async Task<AuthResponseDto> RegisterAsync(RegisterDto dto, CancellationToken cancellationToken = default)
     {
         if (!RegistrationRolePolicy.TryParse(dto.Role, out var role))
-            throw new ArgumentException("Invalid role. Valid values are Employer, JobSeeker.");
+            throw new InvalidRequestException("Invalid role. Valid values are Employer, JobSeeker.");
 
         if (await _userRepository.ExistsByEmailAsync(dto.Email, cancellationToken))
-            throw new InvalidOperationException($"An account with email {dto.Email} already exists.");
+            throw new BusinessRuleException($"An account with email {dto.Email} already exists.");
 
         Guid? tenantId = null;
 
         if (role == UserRole.Employer)
         {
             if (string.IsNullOrWhiteSpace(dto.TenantName))
-                throw new ArgumentException("Company name is required for employer registration.");
+                throw new InvalidRequestException("Company name is required for employer registration.");
 
             var slug = GenerateSlug(dto.TenantName);
 
             if (await _tenantRepository.ExistsBySlugAsync(slug, cancellationToken))
-                throw new InvalidOperationException($"A company with the name '{dto.TenantName}' already exists.");
+                throw new BusinessRuleException($"A company with the name '{dto.TenantName}' already exists.");
 
             var tenant = new Tenant
             {

@@ -4,6 +4,7 @@ using Pursuit.Application.Interfaces;
 using Pursuit.Domain.Entities;
 using Pursuit.Domain.Enums;
 using Pursuit.Infrastructure.Persistence;
+using Pursuit.Domain.Exceptions;
 
 namespace Pursuit.Infrastructure.Persistence.Repositories;
 
@@ -30,7 +31,7 @@ public class JobRepository : Repository<Job>, IJobRepository
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 })
         {
-            throw new InvalidOperationException(
+            throw new BusinessRuleException(
                 "This job has applications and cannot be deleted. Deactivate it instead.", ex);
         }
     }

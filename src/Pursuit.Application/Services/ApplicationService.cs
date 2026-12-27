@@ -4,6 +4,7 @@ using Pursuit.Application.Common;
 using Pursuit.Application.Interfaces;
 using Pursuit.Application.Messages;
 using Pursuit.Domain.Entities;
+using Pursuit.Domain.Exceptions;
 
 namespace Pursuit.Application.Services;
 
@@ -70,11 +71,11 @@ public class ApplicationService : IApplicationService
             ?? throw new KeyNotFoundException($"Job with ID {jobId} was not found.");
 
         if (!job.IsActive)
-            throw new InvalidOperationException("This job is no longer accepting applications.");
+            throw new BusinessRuleException("This job is no longer accepting applications.");
 
         if (await _applicationRepository.ExistsAsync(
                 jobId, _currentUserService.UserId, cancellationToken))
-            throw new InvalidOperationException("You have already applied to this job.");
+            throw new BusinessRuleException("You have already applied to this job.");
 
         return job;
     }

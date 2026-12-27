@@ -1,6 +1,7 @@
 ﻿using Pursuit.Application.DTOs;
 using Pursuit.Application.Interfaces;
 using Pursuit.Domain.Entities;
+using Pursuit.Domain.Exceptions;
 
 namespace Pursuit.Application.Services;
 
@@ -38,7 +39,7 @@ public class UserService : IUserService
     public async Task SetUserStatusAsync(Guid userId, bool isActive, CancellationToken cancellationToken = default)
     {
         if (userId == _currentUserService.UserId)
-            throw new InvalidOperationException("You cannot change your own account status.");
+            throw new BusinessRuleException("You cannot change your own account status.");
 
         await _refreshTokenRepository.ExecuteWithUserLockAsync(userId, async () =>
         {
