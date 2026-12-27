@@ -34,7 +34,12 @@ public class Repository<T> : IRepository<T> where T : BaseEntity
 
     public async Task UpdateAsync(T entity, CancellationToken cancellationToken = default)
     {
-        _dbSet.Update(entity);
+        // DbSet.Update would also mark every loaded related entity as modified and write
+        // back stale copies of them. Tracked entities already know which columns changed.
+        var entry = _context.Entry(entity);
+        if (entry.State == EntityState.Detached)
+            entry.State = EntityState.Modified;
+
         await _context.SaveChangesAsync(cancellationToken);
     }
 
