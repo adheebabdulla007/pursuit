@@ -12,7 +12,7 @@ function renderJobCard(props: Partial<Parameters<typeof JobCard>[0]> = {}) {
     jobType: 'FullTime',
     salaryMin: 50000,
     salaryMax: 80000,
-    createdAt: '2026-10-01T00:00:00Z',
+    createdAt: '2026-10-01T00:00:00Z', version: 'AAAAAAAAB9E=',
   }
   return render(
     <MemoryRouter>

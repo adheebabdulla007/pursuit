@@ -5,6 +5,8 @@ namespace Pursuit.Application.Validators;
 
 public class UpdateJobDtoValidator : AbstractValidator<UpdateJobDto>
 {
+    private const int RowVersionLength = 8;
+
     public UpdateJobDtoValidator()
     {
         RuleFor(x => x.Title)
@@ -35,5 +37,13 @@ public class UpdateJobDtoValidator : AbstractValidator<UpdateJobDto>
 
         RuleFor(x => x.IsActive)
             .NotNull().WithMessage("IsActive is required.");
+
+        RuleFor(x => x.Version)
+            .Must(BeARowVersion).WithMessage("Version must be the value returned with the job.");
     }
+
+    private static bool BeARowVersion(string? version) =>
+        version is not null
+        && Convert.TryFromBase64String(version, stackalloc byte[RowVersionLength], out var written)
+        && written == RowVersionLength;
 }

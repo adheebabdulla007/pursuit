@@ -14,6 +14,9 @@ public class Job : BaseEntity
     public JobType JobType { get; set; }
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Set by the database on every write; used to detect conflicting edits.</summary>
+    public byte[] RowVersion { get; set; } = [];
+
     // Navigation properties
     public Tenant Tenant { get; set; } = null!;
 

@@ -16,6 +16,7 @@ public sealed class ExceptionMiddlewareTests
         { new BusinessRuleException("Already applied."), 400, "Already applied." },
         { new InvalidRequestException("Page must be at least 1."), 400, "Page must be at least 1." },
         { new KeyNotFoundException("Job not found."), 404, "Job not found." },
+        { new ConflictException("Changed elsewhere.", new Exception("db detail")), 409, "Changed elsewhere." },
         { new ForbiddenAccessException("Not yours."), 403, "Not yours." },
         { new BadHttpRequestException("Raw server detail.", 413), 413, "The request could not be read." },
         { new InvalidOperationException("Sequence contains no elements"), 500, "An unexpected error occurred." },

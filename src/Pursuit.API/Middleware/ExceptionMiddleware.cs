@@ -50,6 +50,7 @@ public sealed class ExceptionMiddleware
             KeyNotFoundException => (HttpStatusCode.NotFound, exception.Message, LogLevel.Warning),
             UnauthorizedAccessException => (HttpStatusCode.Unauthorized, exception.Message, LogLevel.Warning),
             ForbiddenAccessException => (HttpStatusCode.Forbidden, exception.Message, LogLevel.Warning),
+            ConflictException => (HttpStatusCode.Conflict, exception.Message, LogLevel.Warning),
             BusinessRuleException => (HttpStatusCode.BadRequest, exception.Message, LogLevel.Warning),
             BadHttpRequestException badRequest => ((HttpStatusCode)badRequest.StatusCode, "The request could not be read.", LogLevel.Warning),
             InvalidRequestException => (HttpStatusCode.BadRequest, exception.Message, LogLevel.Warning),

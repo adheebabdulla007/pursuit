@@ -11,12 +11,12 @@ vi.mock('../api/jobs', () => api)
 const job = {
   id: 'job-1', tenantId: 'tenant-1', title: 'Backend Engineer', companyName: 'Acme',
   description: 'Build reliable APIs', location: 'Kochi', salaryMin: 50000, salaryMax: 80000,
-  jobType: 'FullTime' as const, isActive: true, createdAt: '2026-10-01T00:00:00Z',
+  jobType: 'FullTime' as const, isActive: true, createdAt: '2026-10-01T00:00:00Z', version: 'AAAAAAAAB9E=',
 }
 
 function renderEditor(path: string) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
@@ -27,6 +27,7 @@ function renderEditor(path: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   )
+  return { ...view, queryClient }
 }
 
 async function fillNewForm() {
@@ -94,5 +95,20 @@ describe('JobEditorPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(await screen.findByText('Job changes saved.')).toBeInTheDocument()
     expect(api.updateJob).toHaveBeenCalledWith('job-1', expect.objectContaining({ salaryMin: 0 }))
+  })
+
+  it('keeps the version the form was loaded with and moves to the saved one', async () => {
+    api.fetchJobById.mockResolvedValueOnce(job).mockResolvedValue({ ...job, title: 'Edited elsewhere', version: 'newer' })
+    api.updateJob.mockResolvedValue({ ...job, version: 'saved' })
+    const { queryClient } = renderEditor('/employer/jobs/job-1/edit')
+    await screen.findByDisplayValue('Backend Engineer')
+    await queryClient.refetchQueries({ queryKey: ['job', 'job-1'] })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await screen.findByText('Job changes saved.')
+    await userEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(api.updateJob).toHaveBeenCalledTimes(2))
+    expect(api.updateJob.mock.calls.map(([, request]) => request.version)).toEqual([job.version, 'saved'])
   })
 })

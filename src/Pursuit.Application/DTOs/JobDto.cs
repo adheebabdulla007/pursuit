@@ -15,4 +15,7 @@ public class JobDto
     public JobType JobType { get; set; }
     public bool IsActive { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>Opaque value to send back when updating the job.</summary>
+    public string Version { get; set; } = string.Empty;
 }

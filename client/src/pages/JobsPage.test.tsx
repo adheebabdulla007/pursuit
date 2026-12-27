@@ -60,7 +60,7 @@ function makeJob(overrides: Partial<{ id: string; title: string }> = {}) {
     salaryMax: 80000,
     jobType: 'FullTime',
     isActive: true,
-    createdAt: '2026-01-01T00:00:00Z',
+    createdAt: '2026-01-01T00:00:00Z', version: 'AAAAAAAAB9E=',
     ...overrides,
   }
 }

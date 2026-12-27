@@ -12,4 +12,7 @@ public class UpdateJobDto
     public JobType JobType { get; set; }
     /// <summary>Nullable so that an omitted value is rejected instead of being read as false.</summary>
     public bool? IsActive { get; set; }
+
+    /// <summary>The version of the job this edit is based on.</summary>
+    public string Version { get; set; } = string.Empty;
 }

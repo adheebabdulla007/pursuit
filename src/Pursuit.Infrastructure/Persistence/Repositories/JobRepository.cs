@@ -11,6 +11,9 @@ namespace Pursuit.Infrastructure.Persistence.Repositories;
 
 public class JobRepository : Repository<Job>, IJobRepository
 {
+    private const string ChangedElsewhere =
+        "This job was changed after you opened it. Reload the page and try again.";
+
     private static readonly Expression<Func<Tenant, bool>> HiringTenant = tenant =>
         tenant.IsActive && tenant.Users.Any(user => user.IsActive && user.Role == UserRole.Employer);
 
@@ -25,6 +28,23 @@ public class JobRepository : Repository<Job>, IJobRepository
             .FirstOrDefaultAsync(j => j.Id == id, cancellationToken);
     }
 
+    public async Task UpdateAsync(Job job, byte[] expectedVersion, CancellationToken cancellationToken = default)
+    {
+        // The database compares the version inside the UPDATE itself, so there is no window between check and write.
+        var entry = _context.Entry(job);
+        entry.Property(j => j.RowVersion).OriginalValue = expectedVersion;
+        entry.State = EntityState.Modified;
+
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new ConflictException(ChangedElsewhere, ex);
+        }
+    }
+
     // The Restrict FK from Applications is the guard. Checking for applications first
     // would leave a window in which one is submitted between the check and the delete.
     public override async Task DeleteAsync(Job job, CancellationToken cancellationToken = default)
@@ -37,6 +57,10 @@ public class JobRepository : Repository<Job>, IJobRepository
         {
             throw new BusinessRuleException(
                 "This job has applications and cannot be deleted. Deactivate it instead.", ex);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new ConflictException(ChangedElsewhere, ex);
         }
     }
 

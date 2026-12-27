@@ -75,6 +75,13 @@ jobs:
       - name: Restore migration tool
         run: dotnet tool restore
 
+      - name: Verify every model change has a migration
+        run: >-
+          dotnet dotnet-ef migrations has-pending-model-changes
+          --project src/Pursuit.Infrastructure
+          --startup-project src/Pursuit.API
+          --configuration Release
+
       - name: Build Linux migration bundle
         run: >-
           dotnet dotnet-ef migrations bundle

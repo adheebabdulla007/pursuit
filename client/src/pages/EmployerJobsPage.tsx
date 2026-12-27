@@ -20,6 +20,7 @@ function statusPayload(job: Job) {
   return {
     title: job.title, description: job.description, location: job.location,
     salaryMin: job.salaryMin, salaryMax: job.salaryMax, jobType: job.jobType, isActive: !job.isActive,
+    version: job.version,
   }
 }
 
@@ -34,6 +35,8 @@ export default function EmployerJobsPage() {
   })
   const mutation = useMutation({
     mutationFn: (job: Job) => updateJob(job.id, statusPayload(job)),
+    // After a conflict the list is out of date, so reload it for the retry.
+    onError: () => queryClient.invalidateQueries({ queryKey: ['employer', 'jobs'] }),
     onSuccess: async () => {
       if (filter !== 'all' && query.data?.items.length === 1 && page > 1) setPage(page - 1)
       await Promise.all([

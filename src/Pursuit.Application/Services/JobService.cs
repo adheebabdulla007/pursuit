@@ -121,7 +121,7 @@ public class JobService : IJobService
         job.JobType = dto.JobType;
         job.IsActive = dto.IsActive ?? throw new InvalidRequestException("IsActive is required.");
 
-        await _jobRepository.UpdateAsync(job, cancellationToken);
+        await _jobRepository.UpdateAsync(job, Convert.FromBase64String(dto.Version), cancellationToken);
         await _cacheService.RenewVersionAsync(JobSearchCache.VersionKey, cancellationToken);
 
         return MapToDto(job);
@@ -176,6 +176,7 @@ public class JobService : IJobService
         SalaryMax = job.SalaryMax,
         JobType = job.JobType,
         IsActive = job.IsActive,
-        CreatedAt = job.CreatedAt
+        CreatedAt = job.CreatedAt,
+        Version = Convert.ToBase64String(job.RowVersion)
     };
 }

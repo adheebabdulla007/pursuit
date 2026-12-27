@@ -12,6 +12,8 @@ export type Job = {
   jobType: JobType
   isActive: boolean
   createdAt: string
+  /** Opaque value to send back when updating the job. */
+  version: string
 }
 
 export type PagedResult<T> = {
@@ -33,4 +35,5 @@ export type CreateJobRequest = {
 
 export type UpdateJobRequest = CreateJobRequest & {
   isActive: boolean
+  version: string
 }

@@ -34,6 +34,9 @@ public class JobConfiguration : IEntityTypeConfiguration<Job>
             .IsRequired()
             .HasDefaultValue(true);
 
+        builder.Property(j => j.RowVersion)
+            .IsRowVersion();
+
         builder.HasOne(j => j.Tenant)
             .WithMany(t => t.Jobs)
             .HasForeignKey(j => j.TenantId)

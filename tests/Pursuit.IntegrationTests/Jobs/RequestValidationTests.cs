@@ -23,7 +23,7 @@ public sealed class RequestValidationTests(CustomWebApplicationFactory factory)
         using var response = await employer.Client.PutAsJsonAsync($"/api/jobs/{job.Id}", new
         {
             title = "Changed", description = "A role", location = "Remote",
-            salaryMin = 1_000, salaryMax = 2_000, jobType = "FullTime"
+            salaryMin = 1_000, salaryMax = 2_000, jobType = "FullTime", version = job.Version
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);

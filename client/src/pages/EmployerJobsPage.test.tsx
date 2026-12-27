@@ -15,7 +15,7 @@ vi.mock('../api/jobs', () => api)
 const job = {
   id: 'job-1', tenantId: 'tenant-1', title: 'Platform Engineer', companyName: 'Acme',
   description: 'Build systems', location: 'Remote', salaryMin: 50000, salaryMax: 80000,
-  jobType: 'FullTime' as const, isActive: true, createdAt: '2026-10-01T00:00:00Z',
+  jobType: 'FullTime' as const, isActive: true, createdAt: '2026-10-01T00:00:00Z', version: 'AAAAAAAAB9E=',
 }
 
 function renderPage() {
@@ -74,6 +74,7 @@ describe('EmployerJobsPage', () => {
     expect(api.updateJob).toHaveBeenCalledWith('job-1', {
       title: job.title, description: job.description, location: job.location,
       salaryMin: job.salaryMin, salaryMax: job.salaryMax, jobType: job.jobType, isActive: false,
+      version: job.version,
     })
 
     resolveUpdate({ ...job, isActive: false })
