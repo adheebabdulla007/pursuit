@@ -95,7 +95,7 @@ await step('client and API answer', async () => {
 })
 
 await step('unauthenticated and forged requests are refused', async () => {
-  await visitor.expect(401, 'GET', '/api/auth/me').catch((error) => { if (!(error instanceof SyntaxError)) throw error })
+  await visitor.expect(401, 'GET', '/api/auth/me')
   const login = { json: { email: 'a@example.com', password: 'x' } }
   await visitor.expect(400, 'POST', '/api/auth/login', { ...login, csrf: false })
   await visitor.expect(403, 'POST', '/api/auth/login', { ...login, origin: 'https://evil.example' })
