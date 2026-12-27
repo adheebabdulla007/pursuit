@@ -39,7 +39,7 @@ public sealed class AdminController : ControllerBase
     [HttpPatch("users/{id:guid}/status")]
     public async Task<IActionResult> UpdateUserStatus(Guid id, [FromBody] UpdateUserStatusDto dto, CancellationToken cancellationToken)
     {
-        await _userService.SetUserStatusAsync(id, dto.IsActive, cancellationToken);
+        await _userService.SetUserStatusAsync(id, dto.IsActive!.Value, cancellationToken);
         return NoContent();
     }
 }

@@ -2,5 +2,6 @@
 
 public class UpdateUserStatusDto
 {
-    public bool IsActive { get; set; }
+    /// <summary>Nullable so that an omitted value is rejected instead of being read as false.</summary>
+    public bool? IsActive { get; set; }
 }

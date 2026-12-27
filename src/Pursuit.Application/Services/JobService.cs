@@ -119,7 +119,7 @@ public class JobService : IJobService
         job.SalaryMin = dto.SalaryMin;
         job.SalaryMax = dto.SalaryMax;
         job.JobType = dto.JobType;
-        job.IsActive = dto.IsActive;
+        job.IsActive = dto.IsActive ?? throw new InvalidRequestException("IsActive is required.");
 
         await _jobRepository.UpdateAsync(job, cancellationToken);
         await _cacheService.RenewVersionAsync(JobSearchCache.VersionKey, cancellationToken);
