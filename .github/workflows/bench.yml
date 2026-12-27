@@ -12,4 +12,7 @@ jobs:
       - run: |
           SQL="docker compose exec -T sqlserver sh -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"\$SA_PASSWORD\" -C -b -I -W -d PursuitDb'"
           eval $SQL < tests/stack/seed-jobs.sql
-          eval $SQL < bench.sql
+          K="docker run --rm -i --network host grafana/k6:1.3.0 run -"
+          for i in 1 2 3; do echo "RUN index $i"; $K < tests/stack/load.js | grep -E "p\(95\)=|http_reqs|http_req_failed" || true; done
+          echo "DROP INDEX IX_Jobs_IsActive_CreatedAt_Id ON Jobs;" | eval $SQL
+          for i in 1 2 3; do echo "RUN noindex $i"; $K < tests/stack/load.js | grep -E "p\(95\)=|http_reqs|http_req_failed" || true; done
