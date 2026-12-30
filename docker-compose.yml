@@ -77,7 +77,16 @@ services:
       AdminBootstrapSettings__Email: "${ADMIN_EMAIL:-}"
       AdminBootstrapSettings__Password: "${ADMIN_PASSWORD:-}"
       AzureBlobSettings__ConnectionString: "UseDevelopmentStorage=true;DevelopmentStorageProxyUri=http://azurite"
+      # The API reaches storage as "azurite"; the browser that opens a resume link cannot.
+      AzureBlobSettings__PublicEndpoint: "http://localhost:10000"
       AzureBlobSettings__ContainerName: "resumes"
+    healthcheck:
+      # The runtime image has no curl or wget, so bash opens the connection itself.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /health HTTP/1.0\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -97,7 +106,7 @@ services:
       - "127.0.0.1:5173:80"
     depends_on:
       api:
-        condition: service_started
+        condition: service_healthy
 
 volumes:
   sqlserver_data:

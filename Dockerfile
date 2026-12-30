@@ -2,7 +2,7 @@
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
-COPY Pursuit.slnx ./
+COPY Pursuit.slnx Directory.Build.props ./
 COPY src/Pursuit.Domain/Pursuit.Domain.csproj src/Pursuit.Domain/
 COPY src/Pursuit.Application/Pursuit.Application.csproj src/Pursuit.Application/
 COPY src/Pursuit.Infrastructure/Pursuit.Infrastructure.csproj src/Pursuit.Infrastructure/
@@ -32,6 +32,11 @@ FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish .
 COPY --from=build /app/migrations ./migrations
-RUN chmod 0755 /app/migrations/efbundle
+RUN chmod 0755 /app/migrations/efbundle && \
+    mkdir -p /app/logs && \
+    chown $APP_UID /app/logs
+
+# The base image defines this unprivileged account. Only the log directory is writable.
+USER $APP_UID
 EXPOSE 8080
 ENTRYPOINT ["dotnet", "Pursuit.API.dll"]

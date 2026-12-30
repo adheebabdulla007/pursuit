@@ -47,7 +47,7 @@ flowchart LR
 
 `Pursuit.Application` owns use cases and interfaces. Services receive repository, cache, storage, and publisher interfaces through dependency injection.
 
-`Pursuit.Infrastructure` implements those interfaces with EF Core, SQL Server, Redis, RabbitMQ, BCrypt, and Azure Blob Storage.
+`Pursuit.Infrastructure` implements those interfaces with EF Core, SQL Server, Redis, RabbitMQ, PBKDF2 password hashing, and Azure Blob Storage.
 
 `Pursuit.API` is the composition root. It configures authentication, CORS, antiforgery protection, middleware, controllers, and startup checks.
 
@@ -87,11 +87,13 @@ Authentication and administrator queries use narrow `IgnoreQueryFilters` paths b
 
 ## Job search and cache
 
-The API builds a cache key from the search filters and page values. A cache miss executes the SQL query and stores the result with a time limit. Job writes clear matching cache keys.
+The API builds a cache key from a version, the escaped search filters, and the page values. A cache miss executes the SQL query and stores the result for five minutes. A job write or a change to an employer's account renews the version, which retires every stored result at once. The version is read before the database, so a search that overlaps a write cannot store its old result as current.
+
+A job is public while it is open, its company is active, and at least one employer account of that company is active. That check bypasses the user query filter, which would otherwise hide every employer from visitors.
 
 Redis failure is treated as a cache miss. The SQL database remains authoritative, and cache exceptions are logged rather than returned to the browser.
 
-Current SQL search uses `Contains` and offset pagination. This is reasonable for the demo data. The planned data-growth work covers input bounds, supporting indexes, keyset pagination, and a search engine or SQL full-text search if measurements justify it.
+Current SQL search uses `Contains` and offset pagination. Search text is limited to 200 characters. A covering index supplies the search order and the filtered columns, and the total is counted only when the page is full. CI measures this with 20,000 jobs across 500 companies. The text comparison itself still reads every open job, so full-text search is the next step for larger data.
 
 ## Application submission
 
@@ -113,9 +115,15 @@ sequenceDiagram
     P->>D: Mark delivered
 ```
 
+The resume type is decided from the file content, not from the name or type the browser sends. Employers download it through a signed link that is valid for 15 minutes.
+
 SQL Server has a unique index on `(JobId, ApplicantId)`, so concurrent requests cannot create duplicate applications.
 
 The application and its event are committed together, so a broker outage does not fail the request or lose the event. The publisher retries with backoff. Delivery is at least once; per-recipient records suppress ordinary duplicate emails.
+
+## Concurrent job edits
+
+Every job has a SQL Server `rowversion`. The API returns it as `version`, and an update must send it back. The `UPDATE` statement compares it, so there is no gap between checking and saving. An outdated version gets 409 and the user is asked to reload.
 
 ## Startup and deployment
 

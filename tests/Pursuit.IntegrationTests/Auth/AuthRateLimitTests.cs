@@ -106,6 +106,36 @@ public sealed class AuthRateLimitTests(CustomWebApplicationFactory factory)
         }
     }
 
+    [Fact]
+    public async Task FailedGuessesFromOneSource_DoNotLockTheOwnerOutElsewhere()
+    {
+        _ = factory.Server;
+        var limiter = factory.Services.GetRequiredService<IAuthAttemptLimiter>();
+        var email = $"victim-{Guid.NewGuid()}@example.com";
+        for (var attempt = 0; attempt < 10; attempt++)
+            Assert.Equal(AuthAttemptDecision.Allowed,
+                await limiter.CheckLoginAsync(email, $"attacker-{email}", CancellationToken.None));
+
+        Assert.Equal(AuthAttemptDecision.Throttled,
+            await limiter.CheckLoginAsync(email, $"attacker-{email}", CancellationToken.None));
+        Assert.Equal(AuthAttemptDecision.Allowed,
+            await limiter.CheckLoginAsync(email, $"owner-{email}", CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GuessesSpreadOverManySources_AreStillBoundedPerAccount()
+    {
+        _ = factory.Server;
+        var limiter = factory.Services.GetRequiredService<IAuthAttemptLimiter>();
+        var email = $"distributed-{Guid.NewGuid()}@example.com";
+        for (var attempt = 0; attempt < 100; attempt++)
+            Assert.Equal(AuthAttemptDecision.Allowed,
+                await limiter.CheckLoginAsync(email, $"{email}-{attempt}", CancellationToken.None));
+
+        Assert.Equal(AuthAttemptDecision.Throttled,
+            await limiter.CheckLoginAsync(email, $"{email}-last", CancellationToken.None));
+    }
+
     private static async Task<HttpResponseMessage> PostWithCsrfAsync<T>(HttpClient client, string path, T body)
     {
         using var bootstrap = await client.GetAsync("/api/auth/csrf");

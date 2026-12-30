@@ -11,6 +11,7 @@ public class AzureBlobStorageService : IBlobStorageService
 {
     private readonly string _connectionString;
     private readonly string _containerName;
+    private readonly Uri? _publicEndpoint;
     private readonly ILogger<AzureBlobStorageService> _logger;
     private static readonly BlobClientOptions _clientOptions = new(BlobClientOptions.ServiceVersion.V2024_08_04);
 
@@ -18,6 +19,9 @@ public class AzureBlobStorageService : IBlobStorageService
     {
         _connectionString = configuration["AzureBlobSettings:ConnectionString"]!;
         _containerName = configuration["AzureBlobSettings:ContainerName"]!;
+        _publicEndpoint = configuration["AzureBlobSettings:PublicEndpoint"] is { Length: > 0 } endpoint
+            ? new Uri(endpoint)
+            : null;
         _logger = logger;
     }
 
@@ -43,20 +47,39 @@ public class AzureBlobStorageService : IBlobStorageService
         return blobClient.Uri.ToString();
     }
 
-    public async Task<string> GetDownloadUrlAsync(string blobUrl, TimeSpan expiry, CancellationToken cancellationToken = default)
+    public Task<string> GetDownloadUrlAsync(string blobUrl, TimeSpan expiry, CancellationToken cancellationToken = default)
     {
-        var blobUri = new Uri(blobUrl);
-        var blobName = blobUri.Segments.Last();
-
+        var blobName = new Uri(blobUrl).Segments.Last();
         var blobClient = new BlobServiceClient(_connectionString, _clientOptions)
             .GetBlobContainerClient(_containerName)
             .GetBlobClient(blobName);
 
-        var sasUri = blobClient.GenerateSasUri(BlobSasPermissions.Read, DateTimeOffset.UtcNow.Add(expiry));
+        var sasUri = blobClient.GenerateSasUri(
+            new BlobSasBuilder(BlobSasPermissions.Read, DateTimeOffset.UtcNow.Add(expiry))
+            {
+                BlobContainerName = _containerName,
+                BlobName = blobName,
+                Resource = "b",
+                // Uploaded files are untrusted, so the browser must save them rather than render them.
+                ContentDisposition = $"attachment; filename=\"resume{Path.GetExtension(blobName)}\""
+            });
 
         _logger.LogInformation("Generated SAS URL for blob {BlobName} expiring in {Expiry}", blobName, expiry);
+        return Task.FromResult(ToPublicUrl(sasUri));
+    }
 
-        return await Task.FromResult(sasUri.ToString());
+    private string ToPublicUrl(Uri sasUri)
+    {
+        if (_publicEndpoint is null)
+            return sasUri.AbsoluteUri;
+
+        // The SAS signature covers the account, container, and blob but not the host, so the host can change.
+        return new UriBuilder(sasUri)
+        {
+            Scheme = _publicEndpoint.Scheme,
+            Host = _publicEndpoint.Host,
+            Port = _publicEndpoint.Port
+        }.Uri.AbsoluteUri;
     }
 
     public async Task DeleteAsync(string blobUrl, CancellationToken cancellationToken = default)

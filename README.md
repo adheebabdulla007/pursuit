@@ -10,10 +10,11 @@ A portfolio project. It runs locally and is not deployed yet.
 
 - **Tenant isolation:** EF Core query filters plus service-level ownership checks
 - **Sessions:** JWTs in HttpOnly cookies, rotating refresh tokens with reuse detection, revocation on deactivation
-- **Request protection:** CSRF tokens with origin checks, login throttling
+- **Request protection:** CSRF tokens with origin checks, login throttling, resume content checks
+- **Concurrency:** optimistic locking on job edits, unique indexes behind every existence check
 - **Reliable messaging:** transactional outbox, RabbitMQ publisher confirms, tracked email delivery
 - **Operations:** migrations run as a separate job, production configuration is validated at startup
-- **Testing:** integration tests against real containers, component tests, cross-browser end-to-end tests
+- **Testing:** integration tests against real containers, component tests, cross-browser end-to-end tests, and a Docker stack test with dependency outages and load
 
 ## Architecture
 
@@ -62,12 +63,25 @@ npx playwright test
 npm run e2e:infra:down
 ```
 
+With the Docker Compose stack running, this checks the full flow from the repository root. It stops and restarts Redis and RabbitMQ, so use it only on a local stack:
+
+```powershell
+node tests/stack/smoke.mjs
+```
+
+CI also seeds 20,000 jobs across 500 companies and runs [`tests/stack/load.js`](tests/stack/load.js) with 60 simulated users. On shared GitHub runners, the 95th percentile was 36 to 51 ms for repeated searches and 0.3 to 0.55 s for uncached ones across four runs, with no failed requests.
+
 ## Known limitations
 
 - Email delivery is at least once, and failed deliveries are not replayed.
 - `/health` does not check dependencies.
-- Only login is rate limited. Resume content is not verified.
-- Search uses SQL `Contains` with offset pagination and is not load-tested.
+- Only login is rate limited. Resumes are checked for type, not scanned for malware.
+- Search uses SQL `Contains`, so an uncached search reads every open job.
+- Employers can move an application between any two statuses.
+
+## Versions
+
+Changes are listed in the [changelog](CHANGELOG.md).
 
 ## License
 

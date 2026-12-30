@@ -56,7 +56,7 @@ Copy the job title for the job-seeker search.
 
 ### 4. Apply with a resume
 
-Upload a PDF or DOCX file smaller than 5 MB and select **Apply**. The API stores the file in Azurite and commits the application plus a pending event in SQL Server. A background publisher delivers the event to RabbitMQ and retries safely if the broker is temporarily unavailable.
+Upload a real PDF or DOCX file of up to 5 MB and select **Apply for this role**. A renamed file of another type is rejected. The API stores the file in Azurite and commits the application plus a pending event in SQL Server. A background publisher delivers the event to RabbitMQ and retries safely if the broker is temporarily unavailable.
 
 Local Compose intentionally disables SMTP because no provider account or verified
 sender is configured. Email events are not consumed or falsely reported as sent.

@@ -10,5 +10,9 @@ public class UpdateJobDto
     public decimal SalaryMin { get; set; }
     public decimal SalaryMax { get; set; }
     public JobType JobType { get; set; }
-    public bool IsActive { get; set; }
+    /// <summary>Nullable so that an omitted value is rejected instead of being read as false.</summary>
+    public bool? IsActive { get; set; }
+
+    /// <summary>The version of the job this edit is based on.</summary>
+    public string Version { get; set; } = string.Empty;
 }

@@ -117,7 +117,7 @@ function JobsPage() {
 
           <section aria-label="Selected job" className={selectedId ? '' : 'hidden lg:block'}>
             {selectedId ? (
-              <JobDetailPage embedded />
+              <JobDetailPage key={selectedId} embedded />
             ) : (
               <div className="border border-dashed border-line bg-surface px-8 py-16 text-center">
                 <h2 className="text-lg font-bold text-ink">Select a role to inspect the details</h2>

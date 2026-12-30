@@ -1,6 +1,7 @@
 ﻿using Pursuit.Application.DTOs;
 using Pursuit.Application.Interfaces;
 using Pursuit.Domain.Entities;
+using Pursuit.Domain.Exceptions;
 
 namespace Pursuit.Application.Services;
 
@@ -9,15 +10,18 @@ public class UserService : IUserService
     private readonly IUserRepository _userRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
+    private readonly ICacheService _cacheService;
 
     public UserService(
         IUserRepository userRepository,
         ICurrentUserService currentUserService,
-        IRefreshTokenRepository refreshTokenRepository)
+        IRefreshTokenRepository refreshTokenRepository,
+        ICacheService cacheService)
     {
         _userRepository = userRepository;
         _currentUserService = currentUserService;
         _refreshTokenRepository = refreshTokenRepository;
+        _cacheService = cacheService;
     }
 
     public async Task<PagedResult<UserDto>> GetAllUsersAsync(int page, int pageSize, CancellationToken cancellationToken = default)
@@ -38,7 +42,7 @@ public class UserService : IUserService
     public async Task SetUserStatusAsync(Guid userId, bool isActive, CancellationToken cancellationToken = default)
     {
         if (userId == _currentUserService.UserId)
-            throw new InvalidOperationException("You cannot change your own account status.");
+            throw new BusinessRuleException("You cannot change your own account status.");
 
         await _refreshTokenRepository.ExecuteWithUserLockAsync(userId, async () =>
         {
@@ -52,6 +56,9 @@ public class UserService : IUserService
                 await _refreshTokenRepository.RevokeAllForUserAsync(userId, cancellationToken);
             return true;
         }, cancellationToken);
+
+        // An employer's status decides whether the company's jobs are public.
+        await _cacheService.RenewVersionAsync(Common.JobSearchCache.VersionKey, cancellationToken);
     }
 
     private static UserDto MapToDto(User user) => new()

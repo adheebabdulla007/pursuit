@@ -21,17 +21,13 @@ interface JobFormProps {
   onSubmit: (values: JobFormValues) => void | Promise<void>
 }
 
-const emptyValues: JobFormValues = {
-  title: '', description: '', location: '', salaryMin: 0, salaryMax: 0, jobType: 'FullTime',
-}
-
-export function JobForm({ initialValues = emptyValues, submitLabel, pendingLabel, isPending, onSubmit }: JobFormProps) {
-  const [title, setTitle] = useState(initialValues.title)
-  const [description, setDescription] = useState(initialValues.description)
-  const [location, setLocation] = useState(initialValues.location)
-  const [salaryMin, setSalaryMin] = useState(initialValues.salaryMin ? String(initialValues.salaryMin) : '')
-  const [salaryMax, setSalaryMax] = useState(initialValues.salaryMax ? String(initialValues.salaryMax) : '')
-  const [jobType, setJobType] = useState<JobType>(initialValues.jobType)
+export function JobForm({ initialValues, submitLabel, pendingLabel, isPending, onSubmit }: JobFormProps) {
+  const [title, setTitle] = useState(initialValues?.title ?? '')
+  const [description, setDescription] = useState(initialValues?.description ?? '')
+  const [location, setLocation] = useState(initialValues?.location ?? '')
+  const [salaryMin, setSalaryMin] = useState(initialValues ? String(initialValues.salaryMin) : '')
+  const [salaryMax, setSalaryMax] = useState(initialValues ? String(initialValues.salaryMax) : '')
+  const [jobType, setJobType] = useState<JobType>(initialValues?.jobType ?? 'FullTime')
   const [errors, setErrors] = useState<Record<string, string>>({})
 
   function submit(event: React.FormEvent) {

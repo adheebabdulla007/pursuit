@@ -75,6 +75,13 @@ jobs:
       - name: Restore migration tool
         run: dotnet tool restore
 
+      - name: Verify every model change has a migration
+        run: >-
+          dotnet dotnet-ef migrations has-pending-model-changes
+          --project src/Pursuit.Infrastructure
+          --startup-project src/Pursuit.API
+          --configuration Release
+
       - name: Build Linux migration bundle
         run: >-
           dotnet dotnet-ef migrations bundle
@@ -200,3 +207,51 @@ jobs:
       - name: Stop E2E dependencies
         if: always()
         run: docker compose -f docker-compose.e2e.yml down
+
+  docker-stack:
+    name: Docker stack smoke and load test
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Create local settings
+        run: cp .env.example .env
+
+      - name: Build and start the stack
+        run: docker compose up --build -d --wait
+
+      - name: Verify the API does not run as root
+        run: test "$(docker compose exec -T api id -u)" != "0"
+
+      - name: Run smoke test
+        run: node tests/stack/smoke.mjs
+
+      - name: Seed jobs for the load test
+        run: >-
+          docker compose exec -T sqlserver sh -c
+          '/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$SA_PASSWORD" -C -b -I -d PursuitDb'
+          < tests/stack/seed-jobs.sql
+
+      - name: Run load test
+        run: docker run --rm -i --network host grafana/k6:1.3.0 run - < tests/stack/load.js
+
+      - name: Verify the API logged no unhandled errors
+        run: |
+          docker compose logs api > api.log
+          ! grep -E "Unhandled exception|\[FTL\]" api.log
+
+      - name: Show container logs
+        if: failure()
+        run: docker compose logs --tail 200
+
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v

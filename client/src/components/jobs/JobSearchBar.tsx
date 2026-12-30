@@ -29,12 +29,14 @@ export function JobSearchBar({
       <Input
         id="keyword"
         label="Keyword"
+        maxLength={200}
         value={keyword}
         onChange={(event) => setKeyword(event.target.value)}
       />
       <Input
         id="location"
         label="Location"
+        maxLength={200}
         value={location}
         onChange={(event) => setLocation(event.target.value)}
       />

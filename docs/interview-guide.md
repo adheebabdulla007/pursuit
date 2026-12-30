@@ -70,13 +70,23 @@ Both requests try to lock the same user row inside a transaction. One rotates th
 
 ### What would you change before a public production release?
 
-I would add dependency readiness checks, bound the remaining resource-heavy inputs, rate-limit registration, refresh, and upload, verify resume file content, rehearse backup and restore, and test under representative load.
+I would add dependency readiness checks, rate-limit registration, refresh, and upload, scan resumes for malware, and rehearse backup and restore.
 
 ### Which design would you reconsider with more traffic?
 
-Offset pagination and SQL `Contains` are the first data-access candidates. I would measure query plans and response times, add supporting indexes, move deep pages to keyset pagination, and adopt full-text search when search quality or data volume requires it.
+SQL `Contains` first. With 20,000 jobs, one search costs about 14 ms of SQL Server CPU, and nearly all of it is the text comparison on every open job. A covering index lowered the 95th percentile of uncached searches under load from about 0.45 s to 0.3 s, but only full-text search removes the scan.
+
+I learned to check the test data too. My first load test put every job under one company, which made SQL Server choose a plan that no real data set would cause. After that I would move deep pages to keyset pagination.
+
+### What happens if two people edit the same job?
+
+Each job has a SQL Server `rowversion`. The client sends back the version it read, and the `UPDATE` compares it. The second save matches no row, and the API returns 409 instead of overwriting the first.
 
 ## Project stories for behavioral rounds
+
+### Hidden write correction
+
+`DbSet.Update` marks every loaded related entity as modified. Changing an application's status therefore also wrote back the applicant's user row, and a write that overlapped a deactivation could have restored the account. I replaced it with change tracking and added a test that deactivates the user between the read and the write.
 
 ### Security boundary correction
 

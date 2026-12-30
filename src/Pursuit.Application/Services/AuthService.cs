@@ -4,6 +4,7 @@ using Pursuit.Application.Interfaces;
 using Pursuit.Application.Security;
 using Pursuit.Domain.Entities;
 using Pursuit.Domain.Enums;
+using Pursuit.Domain.Exceptions;
 
 namespace Pursuit.Application.Services;
 
@@ -37,33 +38,30 @@ public sealed class AuthService : IAuthService
     public async Task<AuthResponseDto> RegisterAsync(RegisterDto dto, CancellationToken cancellationToken = default)
     {
         if (!RegistrationRolePolicy.TryParse(dto.Role, out var role))
-            throw new ArgumentException("Invalid role. Valid values are Employer, JobSeeker.");
+            throw new InvalidRequestException("Invalid role. Valid values are Employer, JobSeeker.");
 
         if (await _userRepository.ExistsByEmailAsync(dto.Email, cancellationToken))
-            throw new InvalidOperationException($"An account with email {dto.Email} already exists.");
+            throw new BusinessRuleException($"An account with email {dto.Email} already exists.");
 
-        Guid? tenantId = null;
+        Tenant? tenant = null;
 
         if (role == UserRole.Employer)
         {
             if (string.IsNullOrWhiteSpace(dto.TenantName))
-                throw new ArgumentException("Company name is required for employer registration.");
+                throw new InvalidRequestException("Company name is required for employer registration.");
 
             var slug = GenerateSlug(dto.TenantName);
 
             if (await _tenantRepository.ExistsBySlugAsync(slug, cancellationToken))
-                throw new InvalidOperationException($"A company with the name '{dto.TenantName}' already exists.");
+                throw new BusinessRuleException($"A company with the name '{dto.TenantName}' already exists.");
 
-            var tenant = new Tenant
+            tenant = new Tenant
             {
                 Id = Guid.NewGuid(),
                 Name = dto.TenantName,
                 Slug = slug,
                 IsActive = true
             };
-
-            await _tenantRepository.AddAsync(tenant, cancellationToken);
-            tenantId = tenant.Id;
         }
 
         var user = new User
@@ -74,27 +72,31 @@ public sealed class AuthService : IAuthService
             Email = dto.Email,
             PasswordHash = _passwordHasher.Hash(dto.Password),
             Role = role,
-            TenantId = tenantId
+            TenantId = tenant?.Id
         };
 
-        await _userRepository.AddAsync(user, cancellationToken);
+        await _userRepository.AddAccountAsync(user, tenant, cancellationToken);
 
         return await IssueSessionAsync(user.Id, user.PasswordHash, cancellationToken);
     }
 
     public async Task<AuthResponseDto> LoginAsync(LoginDto dto, CancellationToken cancellationToken = default)
     {
-        var user = await _userRepository.GetByEmailAsync(dto.Email, cancellationToken)
-            ?? throw new UnauthorizedAccessException("Invalid email or password.");
+        var user = await _userRepository.GetByEmailAsync(dto.Email, cancellationToken);
 
-        if (!_passwordHasher.Verify(dto.Password, user.PasswordHash))
+        if (!_passwordHasher.Verify(dto.Password, user?.PasswordHash) || user is null)
             throw new UnauthorizedAccessException("Invalid email or password.");
 
-        return await IssueSessionAsync(user.Id, user.PasswordHash, cancellationToken);
+        // Only a successful login has the plain password needed to strengthen an older hash.
+        var upgradedHash = _passwordHasher.NeedsRehash(user.PasswordHash)
+            ? _passwordHasher.Hash(dto.Password)
+            : null;
+
+        return await IssueSessionAsync(user.Id, user.PasswordHash, cancellationToken, upgradedHash);
     }
 
     private Task<AuthResponseDto> IssueSessionAsync(Guid userId, string verifiedPasswordHash,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? upgradedHash = null)
     {
         return _refreshTokenRepository.ExecuteWithUserLockAsync(userId, async () =>
         {
@@ -103,6 +105,12 @@ public sealed class AuthService : IAuthService
             if (user.PasswordHash != verifiedPasswordHash)
                 throw new UnauthorizedAccessException("Invalid email or password.");
             await EnsureAccountAllowedAsync(user, cancellationToken);
+            if (upgradedHash is not null)
+            {
+                user.PasswordHash = upgradedHash;
+                await _userRepository.UpdateAsync(user, cancellationToken);
+            }
+
             return new AuthResponseDto
             {
                 Token = _tokenService.GenerateToken(user),

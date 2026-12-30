@@ -1,7 +1,9 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Pursuit.Application.Interfaces;
 using Pursuit.Domain.Entities;
 using Pursuit.Domain.Enums;
+using Pursuit.Domain.Exceptions;
 using Pursuit.Infrastructure.Persistence;
 
 namespace Pursuit.Infrastructure.Persistence.Repositories;
@@ -21,6 +23,27 @@ public sealed class UserRepository : Repository<User>, IUserRepository
             user.Id == userId && user.IsActive && user.SecurityVersion == securityVersion
             && user.Role == role && user.TenantId == tenantId
             && (user.TenantId == null || user.Tenant!.IsActive), cancellationToken);
+    }
+
+    public async Task AddAccountAsync(User user, Tenant? tenant, CancellationToken cancellationToken = default)
+    {
+        if (tenant is not null)
+            _context.Tenants.Add(tenant);
+        _dbSet.Add(user);
+
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 } sql)
+        {
+            // The unique indexes are the guard; earlier existence checks cannot stop simultaneous requests.
+            throw new BusinessRuleException(
+                sql.Message.Contains("IX_Tenants_Slug", StringComparison.Ordinal)
+                    ? $"A company with the name '{tenant?.Name}' already exists."
+                    : $"An account with email {user.Email} already exists.",
+                ex);
+        }
     }
 
     public async Task<User?> GetByEmailAsync(string email, CancellationToken cancellationToken = default)

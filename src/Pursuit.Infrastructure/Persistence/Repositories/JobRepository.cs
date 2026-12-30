@@ -1,14 +1,22 @@
-﻿using Microsoft.Data.SqlClient;
+using System.Linq.Expressions;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Pursuit.Application.Interfaces;
 using Pursuit.Domain.Entities;
 using Pursuit.Domain.Enums;
 using Pursuit.Infrastructure.Persistence;
+using Pursuit.Domain.Exceptions;
 
 namespace Pursuit.Infrastructure.Persistence.Repositories;
 
 public class JobRepository : Repository<Job>, IJobRepository
 {
+    private const string ChangedElsewhere =
+        "This job was changed after you opened it. Reload the page and try again.";
+
+    private static readonly Expression<Func<Tenant, bool>> HiringTenant = tenant =>
+        tenant.IsActive && tenant.Users.Any(user => user.IsActive && user.Role == UserRole.Employer);
+
     public JobRepository(AppDbContext context) : base(context)
     {
     }
@@ -18,6 +26,23 @@ public class JobRepository : Repository<Job>, IJobRepository
         return await _dbSet
             .Include(j => j.Tenant)
             .FirstOrDefaultAsync(j => j.Id == id, cancellationToken);
+    }
+
+    public async Task UpdateAsync(Job job, byte[] expectedVersion, CancellationToken cancellationToken = default)
+    {
+        // The database compares the version inside the UPDATE itself, so there is no window between check and write.
+        var entry = _context.Entry(job);
+        entry.Property(j => j.RowVersion).OriginalValue = expectedVersion;
+        entry.State = EntityState.Modified;
+
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new ConflictException(ChangedElsewhere, ex);
+        }
     }
 
     // The Restrict FK from Applications is the guard. Checking for applications first
@@ -30,8 +55,12 @@ public class JobRepository : Repository<Job>, IJobRepository
         }
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 547 })
         {
-            throw new InvalidOperationException(
+            throw new BusinessRuleException(
                 "This job has applications and cannot be deleted. Deactivate it instead.", ex);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            throw new ConflictException(ChangedElsewhere, ex);
         }
     }
 
@@ -43,20 +72,8 @@ public class JobRepository : Repository<Job>, IJobRepository
         int pageSize,
         CancellationToken cancellationToken = default)
     {
-        var query = _dbSet
+        return await PublicJobs(title, location, jobType)
             .Include(j => j.Tenant)
-            .Where(j => j.IsActive);
-
-        if (!string.IsNullOrWhiteSpace(title))
-            query = query.Where(j => j.Title.Contains(title));
-
-        if (!string.IsNullOrWhiteSpace(location))
-            query = query.Where(j => j.Location.Contains(location));
-
-        if (jobType.HasValue)
-            query = query.Where(j => j.JobType == jobType.Value);
-
-        return await query
             .OrderByDescending(j => j.CreatedAt)
             .ThenByDescending(j => j.Id)
             .Skip((page - 1) * pageSize)
@@ -70,8 +87,25 @@ public class JobRepository : Repository<Job>, IJobRepository
         JobType? jobType,
         CancellationToken cancellationToken = default)
     {
+        return await PublicJobs(title, location, jobType).CountAsync(cancellationToken);
+    }
+
+    public async Task<bool> IsTenantHiringAsync(Guid tenantId, CancellationToken cancellationToken = default)
+    {
+        return await _context.Tenants
+            .IgnoreQueryFilters()
+            .Where(HiringTenant)
+            .AnyAsync(t => t.Id == tenantId, cancellationToken);
+    }
+
+    private IQueryable<Job> PublicJobs(string? title, string? location, JobType? jobType)
+    {
+        // The User filter hides every employer from visitors and job seekers, so the hiring check would
+        // match nothing without IgnoreQueryFilters. Job itself has no filter: search is public by design.
+        var hiringTenants = _context.Tenants.IgnoreQueryFilters().Where(HiringTenant);
         var query = _dbSet
-            .Where(j => j.IsActive);
+            .IgnoreQueryFilters()
+            .Where(j => j.IsActive && hiringTenants.Any(t => t.Id == j.TenantId));
 
         if (!string.IsNullOrWhiteSpace(title))
             query = query.Where(j => j.Title.Contains(title));
@@ -82,7 +116,7 @@ public class JobRepository : Repository<Job>, IJobRepository
         if (jobType.HasValue)
             query = query.Where(j => j.JobType == jobType.Value);
 
-        return await query.CountAsync(cancellationToken);
+        return query;
     }
 
     public async Task<int> CountAllAsync(CancellationToken cancellationToken = default)

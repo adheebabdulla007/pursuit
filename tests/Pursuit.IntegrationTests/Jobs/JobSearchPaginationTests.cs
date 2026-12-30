@@ -57,6 +57,7 @@ public class JobSearchPaginationTests
             var oldest = NewJob(oldestId, tenant.Id, $"{marker}-oldest");
 
             db.Tenants.Add(tenant);
+            db.Users.Add(NewEmployer(tenant.Id, marker));
             db.Jobs.AddRange(lower, higher, oldest);
             await db.SaveChangesAsync();
 
@@ -70,7 +71,12 @@ public class JobSearchPaginationTests
         var firstPage = await GetPageAsync(client, marker, page: 1, pageSize: 2);
         var secondPage = await GetPageAsync(client, marker, page: 2, pageSize: 2);
 
+        var beyondLastPage = await GetPageAsync(client, marker, page: 3, pageSize: 2);
+
         firstPage.TotalCount.Should().Be(3);
+        secondPage.TotalCount.Should().Be(3);
+        beyondLastPage.TotalCount.Should().Be(3);
+        beyondLastPage.Items.Should().BeEmpty();
         firstPage.Items.Select(job => job.Id).Should().Equal(higherId, lowerId);
         secondPage.Items.Select(job => job.Id).Should().Equal(oldestId);
         secondPage.Items.Should().NotContain(job => firstPage.Items.Any(first => first.Id == job.Id));
@@ -87,6 +93,7 @@ public class JobSearchPaginationTests
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             var tenant = NewTenant(marker);
             db.Tenants.Add(tenant);
+            db.Users.Add(NewEmployer(tenant.Id, marker));
             db.Jobs.Add(NewJob(closedId, tenant.Id, marker, isActive: false));
             await db.SaveChangesAsync();
         }
@@ -162,6 +169,17 @@ public class JobSearchPaginationTests
         Id = Guid.NewGuid(),
         Name = $"Pagination {marker}",
         Slug = marker
+    };
+
+    private static User NewEmployer(Guid tenantId, string marker) => new()
+    {
+        Id = Guid.NewGuid(),
+        TenantId = tenantId,
+        Email = $"{marker}@test.com",
+        PasswordHash = "x",
+        FirstName = "Active",
+        LastName = "Employer",
+        Role = UserRole.Employer
     };
 
     private static Job NewJob(Guid id, Guid tenantId, string title, bool isActive = true) => new()

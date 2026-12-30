@@ -12,7 +12,7 @@ Add readiness checks for SQL Server, Redis, RabbitMQ, and Blob Storage. Keep `/h
 
 ## 3. Resource controls
 
-Limit search text and request bodies, verify resume file content, and rate-limit registration, refresh, and upload.
+Rate-limit registration, refresh, and upload. Scan resumes for malware. Remove old refresh tokens and delivered outbox rows.
 
 ## 4. Notifications and audit
 
@@ -20,4 +20,4 @@ Configure a real SMTP provider, add replay for failed deliveries, and record adm
 
 ## 5. Query growth
 
-Measure query plans with a documented data set, then add indexes, keyset pagination, or full-text search as needed.
+Replace SQL `Contains` with full-text search, then add keyset pagination. The CI load test gives the baseline.

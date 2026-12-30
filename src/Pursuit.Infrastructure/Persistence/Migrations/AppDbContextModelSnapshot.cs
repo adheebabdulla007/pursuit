@@ -87,6 +87,12 @@ namespace Pursuit.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<decimal>("SalaryMax")
                         .HasColumnType("decimal(18,2)");
 
@@ -105,6 +111,11 @@ namespace Pursuit.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IsActive", "CreatedAt", "Id")
+                        .IsDescending(false, true, true);
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("IsActive", "CreatedAt", "Id"), new[] { "TenantId", "Title", "Location", "JobType" });
 
                     b.HasIndex("TenantId");
 
